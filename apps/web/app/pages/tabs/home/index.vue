@@ -106,7 +106,7 @@ watchDebounced(
     </ion-header>
 
     <ion-content ref="contentRef" :class="{ 'workbench-content': cookingStyle === 'workbench', 'desktop-classic-content': desktop && cookingStyle === 'classic' }" :style="{ '--padding-bottom': `${cookingStyle === 'classic' && !desktop ? panelInset + 16 : 16}px` }">
-      <IosBetaCard dismissible />
+      <IosDownloadCard dismissible />
 
       <p v-if="!canPersist" class="style-storage-note" role="status">
         浏览器暂时无法保存样式偏好，本次仍可切换使用。

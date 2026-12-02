@@ -91,7 +91,7 @@ function recipeLink(match: RecipeMatch) {
     <div class="kitchen-intro">
       <div class="intro-copy">
         <div class="status-row">
-          <a class="status-pill vp-raw" href="#download">
+          <a class="status-pill vp-raw" :href="links.appStore" target="_blank" rel="noopener noreferrer">
             <span class="status-dot" aria-hidden="true" />
             <span>App Store 正式上架</span>
           </a>

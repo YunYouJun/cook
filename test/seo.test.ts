@@ -111,7 +111,7 @@ describe('web app citation metadata', () => {
       operatingSystem: 'iOS 17 或更新版本',
       url: 'https://cook.yunyoujun.cn/about/',
     })
-    expect(ios.downloadUrl).toBeUndefined()
+    expect(ios.downloadUrl).toBe('https://apps.apple.com/cn/app/id6824589542')
     expect(web).toMatchObject({
       '@id': 'https://cook.yunyoujun.cn/#app',
       'name': '食用手册',
@@ -157,8 +157,8 @@ describe('product site citation metadata', () => {
     expect(ios).toMatchObject({
       '@id': 'https://cook.yunle.fun/#ios',
       'name': '云食册',
-      'downloadUrl': 'https://apps.apple.com/app/id6824589542',
-      'sameAs': ['https://apps.apple.com/app/id6824589542', 'https://testflight.apple.com/join/KTTJNhDh'],
+      'downloadUrl': 'https://apps.apple.com/cn/app/id6824589542',
+      'sameAs': ['https://apps.apple.com/cn/app/id6824589542', 'https://testflight.apple.com/join/KTTJNhDh'],
     })
     expect(faq).toMatchObject({
       mainEntity: productFaq.map(item => ({ name: item.question, acceptedAnswer: { text: item.answer } })),
@@ -214,6 +214,7 @@ describe('product site citation metadata', () => {
 
     const pages = markdownPages('docs')
     expect(pages.filter(page => !isNonIndexableProductPage(page)).sort()).toEqual([
+      'guide/android-download.md',
       'guide/getting-started.md',
       'guide/ios-beta.md',
       'guide/next-day-lunch.md',

@@ -3,7 +3,6 @@ import { iosVersion, links } from '../constants'
 import { productFaq } from '../structured-data'
 import AppStoreBadge from './AppStoreBadge.vue'
 import AppStoreQr from './AppStoreQr.vue'
-import BetaFeedbackGroup from './BetaFeedbackGroup.vue'
 
 const docs = [
   { icon: '🧭', title: '使用指南', text: '从选食材到打开做法，新手三分钟上手', link: '/guide/getting-started' },
@@ -72,24 +71,20 @@ const docs = [
       </div>
     </div>
 
-    <div class="community-stack">
-      <BetaFeedbackGroup />
-      <section id="contact" class="contact-card" aria-labelledby="contact-title">
-        <h2 id="contact-title" class="contact-title">
-          有建议，或者需要帮助？
-        </h2>
-        <p>产品问题、菜谱纠错、隐私与数据删除请求，都可以随时联系开发者。反馈时欢迎附上版本号与截图。</p>
-        <div class="contact-links">
-          <a href="mailto:me@yunyoujun.cn">me@yunyoujun.cn</a>
-          <a :href="links.support" target="_blank" rel="noopener noreferrer">前往云乐坊支持中心 ↗</a>
-        </div>
-      </section>
-    </div>
+    <section id="contact" class="contact-card" aria-labelledby="contact-title">
+      <h2 id="contact-title" class="contact-title">
+        有建议，或者需要帮助？
+      </h2>
+      <p>产品问题、菜谱纠错、隐私与数据删除请求，都可以随时联系开发者。反馈时欢迎附上版本号与截图。</p>
+      <div class="contact-links">
+        <a :href="links.feedbackGuide">进群反馈</a>
+        <a href="mailto:me@yunyoujun.cn">me@yunyoujun.cn</a>
+        <a :href="links.support" target="_blank" rel="noopener noreferrer">前往云乐坊支持中心 ↗</a>
+      </div>
+    </section>
   </section>
 
   <div class="quiet-notes" data-reveal style="--reveal-delay: 90ms">
-    <span>想抢先体验测试版？查看 <a :href="links.betaGuide">TestFlight 尝鲜说明</a></span>
-    <span aria-hidden="true">·</span>
     <a href="/guide/web-domain">旧版 cook.yunle.fun 数据迁移指南</a>
     <span aria-hidden="true">·</span>
     <span>注：微信原生登录尚未接入，基础功能免登录即用</span>
@@ -339,11 +334,6 @@ const docs = [
   font-size: 14px;
   line-height: 1.78;
   text-wrap: pretty;
-}
-
-.community-stack {
-  display: grid;
-  gap: 16px;
 }
 
 .contact-card {

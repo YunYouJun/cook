@@ -1,55 +1,46 @@
 ---
-title: 云食册 iOS 体验测试
-description: 通过 TestFlight 公开链接加入云食册首批 30 人 iPhone / iPad 外测，了解安装方式、测试范围和反馈渠道。
+title: 云食册 iOS 下载与问题反馈
+description: 在 App Store 下载云食册，加入 QQ 交流群反馈使用问题，或通过 TestFlight 体验测试版。
 ---
 
 <script setup lang="ts">
 import BetaFeedbackGroup from '../.vitepress/theme/components/BetaFeedbackGroup.vue'
 </script>
 
-# 云食册 iOS 体验测试
+# 云食册 iOS 下载与问题反馈
 
-有什么食材，就做什么菜。云食册是「食用手册」的原生 iPhone / iPad 应用：选食材和厨具找菜、查看做法、收藏菜谱，也可以记录冰箱和自己的菜谱。
+iPhone 和 iPad 用户可以直接[在 App Store 下载云食册](https://apps.apple.com/cn/app/id6824589542)。正式版支持 iOS 17 / iPadOS 17 及以上版本，下载和进群都无需填写外测表单。
 
-网页版侧重快速找菜，iOS 侧重持续的个人厨房管理；两端的功能分工和后续方向见 [Web 与 iOS 的定位](./web-and-ios)。本页说明当前测试版本的安装方式与支持范围。
+## 进群反馈 {#feedback}
 
-::: info 首批 TestFlight 外测已开放
-公开链接的自助加入上限为 **30 人**。可用版本和剩余名额以 TestFlight 为准，已加入的测试员可以在 TestFlight 内更新。
-:::
+<span id="怎么反馈"></span>
 
-## 加入首批体验 {#testflight}
+做菜时遇到了问题，或者想提改进建议，可以加入云食册 QQ 群。反馈时请附上 App 版本、设备型号和操作步骤，截图中的个人信息请先遮挡。
 
-**[通过 TestFlight 加入测试 →](https://testflight.apple.com/join/KTTJNhDh)**
+<BetaFeedbackGroup />
 
-需要 iOS 17 / iPadOS 17 或更新版本的 iPhone / iPad。打开链接即可加入，报名表为可选的测试意向与回访登记。只有一台设备也可以参加；如果名额已满，请以 TestFlight 显示的状态为准。
+涉及账号、私人菜谱或数据丢失时，请通过 App 内「我的 → 意见反馈」或[云乐坊支持中心](https://support.yunle.fun/?product=cook)私下联系。公开的功能建议也可以提交到[需求墙](https://support.yunle.fun/feedback?product=cook)。
 
-iOS 版目前通过 TestFlight 提供小范围测试，尚未在 App Store 正式上架。
+## 抢先体验测试版（TestFlight） {#testflight}
 
-## 怎么安装
+想帮忙测试新功能，可以在 iPhone 或 iPad 上[安装 TestFlight](https://apps.apple.com/app/testflight/id899247664)，然后打开[云食册公开测试邀请](https://testflight.apple.com/join/KTTJNhDh)。公开邀请最多接纳 30 人，剩余名额和可用构建以 TestFlight 显示为准。
 
-1. 从 App Store 安装 [TestFlight](https://apps.apple.com/app/testflight/id899247664)。
-2. 在 iPhone / iPad 上打开[云食册公开邀请](https://testflight.apple.com/join/KTTJNhDh)，进入 TestFlight，核对应用名称「云食册 - 食用手册」，接受邀请并安装。
-3. 已安装云食册的用户直接更新；更新前可在 App 内导出收藏、历史、私人菜谱及个人食材/厨具配置。请保留重要数据的备份。
+### 怎么安装
 
-核心功能不需要注册账号。选食材、搜索、推荐和已内置的文字做法可以离线使用；配图、在线视频与发送反馈需要网络。测试版本有使用期限，以 TestFlight 显示为准。
+打开邀请后，在 TestFlight 中确认应用名称为「云食册 - 食用手册」，接受邀请并安装。已有正式版的用户可以先在 App 内导出重要记录。测试构建有使用期限，更新和到期时间均可在 TestFlight 中查看。
 
-## 可选：登记测试意向 {#signup}
+使用测试版时，也可以通过 TestFlight 提交截屏和问题说明。详见[截图反馈指引](https://support.yunle.fun/testflight)。
 
-愿意协助双设备同步、文件备份或无障碍测试，或者希望参与后续回访，可以填写登记表。填写与否不影响通过上方链接加入本轮测试。
+<details id="signup">
+<summary>可选：外测回访登记（飞书表单）</summary>
 
-**[填写飞书登记表 →](https://yunlefun.feishu.cn/share/base/shrcnE5rquh26ltScdox1tL1mvQ)**
+如果愿意协助双设备同步、备份或无障碍测试，或希望收到定向邀请，可以[填写外测回访登记表](https://yunlefun.feishu.cn/share/base/shrcnE5rquh26ltScdox1tL1mvQ)。登记约需 1 分钟，无需登录飞书。请填写昵称、常用邮箱、设备型号和系统版本，测试意向和双设备情况选填。公开测试名额以 TestFlight 为准。
 
-约 1 分钟，无需登录飞书。请填写昵称、可收信的联系邮箱、设备型号和系统版本；测试意向和双设备测试为选填。登记用于后续测试联络与问题回访，不保证获得额外名额。
+<span id="signup-privacy"></span>
 
-### 这是内部测试还是外部测试？
+登记内容及提交时间保存在飞书，仅供开发者及经授权的协作者联系测试和安排回访。其他填写者无法查看记录。请勿填写账号密码、验证码、身份证或设备序列号。如需修改或删除记录，或退出回访，可用登记邮箱[联系开发者](mailto:me@yunyoujun.cn)。
 
-这次是面向社区的小范围 **TestFlight 外部测试**。普通体验用户无需加入开发者团队；使用本页公开邀请即可参加。
-
-### 登记信息如何使用？ {#signup-privacy}
-
-登记内容及提交时间保存在飞书，仅由开发者及经授权的协作者用于本次测试联络和问题回访，不公开名单。填写入口只用于提交登记，其他填写者无法查看记录。
-
-联系邮箱填写常用邮箱即可，不要求提供 Apple 账号邮箱。请勿填写账号密码、验证码、身份证或设备序列号。需要修改、退出或删除登记，可通过登记邮箱联系 [me@yunyoujun.cn](mailto:me@yunyoujun.cn)。飞书提供表单与数据存储服务，访问时也适用其隐私政策。
+</details>
 
 ## 这次想请你试什么
 
@@ -78,20 +69,6 @@ iOS 版目前通过 TestFlight 提供小范围测试，尚未在 App Store 正�
 外测构建的功能范围以 TestFlight 上的测试说明和 App 内入口为准。
 
 会员步骤讲解服务已启用，并完成一次真实请求核验。引用只用于核对原文，不能保证所有自然语言事实；用量、时间、温度与完成进度仍以原文和工作台为准。个人 Key 实调、真机 VoiceOver／焦点顺序、断网恢复与极端字号人工复核仍待完成；最大辅助字号下固定进度／计时栏可能覆盖部分滚动内容。后续开放以实际版本及测试说明为准。
-
-## 怎么反馈
-
-优先使用 **云食册 → 我的 → 意见反馈**，或者通过 TestFlight 发送反馈。应用内提交的意见进入团队的私密处理队列，不会自动发布到需求墙。
-
-使用 TestFlight 测试版时，也可以通过系统截屏反馈附上画面和问题说明。完整操作与入口缺失时的处理方式见[截图反馈指引](https://support.yunle.fun/testflight)，也可查看 [Apple 官方 TestFlight 指引](https://testflight.apple.com/)。
-
-反馈时请附上：应用版本和构建号、设备及系统版本、操作步骤、预期与实际结果；截图中的个人信息请先遮挡。数据保存或同步异常请尽量提供发生时间，并保留备份。
-
-测试交流和一般问题也可以在 QQ 群里聊。
-
-<BetaFeedbackGroup />
-
-也可以访问 [云乐坊支持中心](https://support.yunle.fun/?product=cook)。适合公开讨论的功能建议可提交到 [需求墙](https://support.yunle.fun/feedback?product=cook)，不要在那里发布私人菜谱、联系方式或账号信息。
 
 ## 隐私与你的选择
 

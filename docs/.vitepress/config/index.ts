@@ -5,6 +5,7 @@ import { createFileSystemTypesCache } from '@shikijs/vitepress-twoslash/cache-fs
 import { defineConfig } from 'vitepress'
 import { groupIconMdPlugin } from 'vitepress-plugin-group-icons'
 import { withYunlefun, yunlefunMarkdown, zhThemeConfig } from 'vitepress-theme-yunlefun/config'
+import { links } from '../theme/constants.ts'
 import { isNonIndexableProductPage, productPagePath, publicProductSitemapItems } from '../theme/indexing.ts'
 import { guideArticleJsonLd, serializeJsonLd, serializeProductJsonLd } from '../theme/structured-data.ts'
 
@@ -103,7 +104,7 @@ export default defineConfig(withYunlefun({
     nav: [
       { text: '产品官网', link: '/' },
       { text: '使用指南', link: '/guide/getting-started' },
-      { text: 'App Store 下载', link: 'https://apps.apple.com/app/id6824589542' },
+      { text: 'App Store 下载', link: links.appStore },
       { text: '开发文档', link: '/dev/cli' },
       { text: '方案记录', link: '/decisions/' },
       { text: 'iOS 隐私政策', link: '/privacy' },
@@ -120,7 +121,7 @@ export default defineConfig(withYunlefun({
             { text: '一句话找菜', link: '/guide/sentence-input' },
             { text: '第二天带饭', link: '/guide/next-day-lunch' },
             { text: '网页版域名与原有数据', link: '/guide/web-domain' },
-            { text: '云食册 iOS 测试安装', link: '/guide/ios-beta#testflight' },
+            { text: 'iOS 下载与问题反馈', link: '/guide/ios-beta' },
             { text: '云食册 Android 下载', link: '/guide/android-download' },
           ],
         },

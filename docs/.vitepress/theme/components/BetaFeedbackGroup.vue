@@ -5,7 +5,6 @@ const inviteUrl = 'https://qm.qq.com/q/fVHcR8sMQE'
 <template>
   <div class="beta-group vp-raw">
     <div>
-      <span class="beta-group-tag">厨友交流</span>
       <div class="beta-group-name">
         云食册交流与反馈群
       </div>
@@ -13,7 +12,7 @@ const inviteUrl = 'https://qm.qq.com/q/fVHcR8sMQE'
         QQ 群号 <strong>1108267397</strong>
       </div>
       <p class="beta-group-desc">
-        日常求菜、体验建议或晒晒今晚做的饭，欢迎来群里坐坐。
+        遇到问题时，可以在群里说说点了哪里、原本想做什么，以及实际看到的结果。
       </p>
       <a class="beta-group-link" :href="inviteUrl" target="_blank" rel="noopener noreferrer">
         <span>加入 QQ 群</span>
@@ -45,18 +44,7 @@ const inviteUrl = 'https://qm.qq.com/q/fVHcR8sMQE'
   box-shadow: var(--cook-glass-shadow);
 }
 
-.beta-group-tag {
-  display: inline-block;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--cook-leaf-soft);
-  color: var(--cook-leaf);
-  font-size: 12px;
-  font-weight: 650;
-}
-
 .beta-group-name {
-  margin-top: 8px;
   color: var(--cook-hero-text);
   font-size: 20px;
   font-weight: 700;

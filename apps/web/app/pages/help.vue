@@ -58,8 +58,8 @@ useHead(cookDocumentHead(publicPages.help))
         </FAQItem>
 
         <FAQItem title="是否有 APP?">
-          云食册是原生 iPhone / iPad App，目前通过 TestFlight 小范围测试，尚未在 App Store 正式上架。
-          <a :href="links.iosBetaGuide" target="_blank" rel="noopener noreferrer">查看安装与反馈指南</a>。
+          iPhone 或 iPad 用户可以<a :href="links.appStore" target="_blank" rel="noopener noreferrer">在 App Store 下载云食册</a>。
+          使用中遇到问题，可以<a :href="links.feedbackGuide" target="_blank" rel="noopener noreferrer">进群反馈</a>。
         </FAQItem>
 
         <FAQItem title="未来是否会收费？">

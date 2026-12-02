@@ -1,10 +1,13 @@
 import sharedLinks from '../../../../packages/shared/links.json'
 
+export const appStoreId = sharedLinks.appStoreId
+
 export const links = {
   cook: 'https://cook.yunyoujun.cn',
   legacyCook: 'https://v1.cook.yunyoujun.cn',
-  testflight: 'https://testflight.apple.com/join/KTTJNhDh',
-  iosBetaGuide: 'https://cook.yunle.fun/guide/ios-beta.html',
+  appStore: `https://apps.apple.com/cn/app/id${appStoreId}`,
+  iosBetaGuide: 'https://cook.yunle.fun/guide/ios-beta',
+  feedbackGuide: 'https://cook.yunle.fun/guide/ios-beta#feedback',
 
   /**
    * 应用内反馈提交失败时的可选邮件兜底

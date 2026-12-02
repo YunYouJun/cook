@@ -97,7 +97,7 @@ export default defineNuxtConfig({
         { name: 'theme-color', media: '(prefers-color-scheme: light)', content: '#f2f2f6' },
         { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: '#000000' },
         // Safari 顶部的「在 App Store 中打开」横幅，需要写在静态 HTML 里才会生效
-        ...(appStoreId ? [{ name: 'apple-itunes-app', content: `app-id=${appStoreId}` }] : []),
+        { name: 'apple-itunes-app', content: `app-id=${appStoreId}` },
       ],
       script: [
         ...seoHead.script,

@@ -12,7 +12,7 @@
 
 ## 链接
 
-- [App Store 下载](https://apps.apple.com/app/id6824589542)：云食册 iPhone / iPad 原生应用
+- [App Store 下载](https://apps.apple.com/cn/app/id6824589542)：云食册 iPhone / iPad 原生应用
 - [产品官网](https://cook.yunle.fun/)：产品介绍、界面与发布信息
 - [使用指南](https://cook.yunle.fun/guide/getting-started)：从选食材到打开做法
 - [网页版](https://cook.yunyoujun.cn/)：根据现有食材和厨具找菜

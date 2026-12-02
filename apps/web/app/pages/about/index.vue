@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { appStoreId, iosAppName, links } from '~/constants'
-
-const appStoreUrl = appStoreId ? `https://apps.apple.com/cn/app/id${appStoreId}` : ''
+import { links } from '~/constants'
 </script>
 
 <template>
@@ -16,7 +14,7 @@ const appStoreUrl = appStoreId ? `https://apps.apple.com/cn/app/id${appStoreId}`
     </ion-header>
 
     <ion-content>
-      <IosBetaCard />
+      <IosDownloadCard />
       <ion-card>
         <ion-card-header>
           <ion-card-title class="text-base">
@@ -30,14 +28,6 @@ const appStoreUrl = appStoreId ? `https://apps.apple.com/cn/app/id${appStoreId}`
       <TheAboutList />
 
       <ion-list :inset="true">
-        <ion-item v-if="appStoreUrl" :href="appStoreUrl" target="_blank">
-          <ion-label>iOS 版</ion-label>
-          <ion-text class="inline-flex items-center justify-center">
-            <div class="inline-flex" i-ri-apple-line />
-            <span m="l-1" class="inline-flex">{{ iosAppName }}</span>
-          </ion-text>
-        </ion-item>
-
         <ion-item :href="links.cook" target="_blank">
           <ion-label>网页版本</ion-label>
           <ion-text class="inline-flex items-center justify-center">

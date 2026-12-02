@@ -72,14 +72,14 @@ function navigate(event: MouseEvent, href: string) {
     <div class="desktop-sidebar-footer">
       <a
         class="desktop-sidebar-item"
-        :href="links.iosBetaGuide"
+        :href="links.appStore"
         target="_blank"
         rel="noopener noreferrer"
-        :title="collapsed ? 'iOS App 体验测试' : undefined"
-        :aria-label="collapsed ? 'iOS App 体验测试' : undefined"
+        :title="collapsed ? '下载云食册 iOS 版' : undefined"
+        :aria-label="collapsed ? '下载云食册 iOS 版' : undefined"
       >
         <ion-icon class="desktop-sidebar-icon" :icon="ioniconsPhonePortraitOutline" aria-hidden="true" />
-        <span class="desktop-sidebar-label">iOS App 体验测试</span>
+        <span class="desktop-sidebar-label">下载云食册 iOS 版</span>
       </a>
       <a class="desktop-sidebar-item" href="/settings" :title="collapsed ? '设置' : undefined" :aria-label="collapsed ? '设置' : undefined" :aria-current="path === '/settings' ? 'page' : undefined" @click="navigate($event, '/settings')">
         <ion-icon class="desktop-sidebar-icon" :icon="path === '/settings' ? ioniconsSettings : ioniconsSettingsOutline" aria-hidden="true" />
