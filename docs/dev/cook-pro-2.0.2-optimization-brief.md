@@ -12,11 +12,11 @@
 
 ## 重点涉及文件
 
-- [CookProPaywallView.swift](../../apps/ios/Cook/Views/CookProPaywallView.swift)
-- [SettingsView.swift](../../apps/ios/Cook/Views/SettingsView.swift)
-- [LearnedDishesView.swift](../../apps/ios/Cook/Views/LearnedDishesView.swift)
-- [FridgeView.swift](../../apps/ios/Cook/Views/FridgeView.swift)
-- [PrivateRecipesView.swift](../../apps/ios/Cook/Views/PrivateRecipesView.swift)
+- [CookProPaywallView.swift](https://github.com/YunYouJun/cook/blob/main/apps/ios/Cook/Views/CookProPaywallView.swift)
+- [SettingsView.swift](https://github.com/YunYouJun/cook/blob/main/apps/ios/Cook/Views/SettingsView.swift)
+- [LearnedDishesView.swift](https://github.com/YunYouJun/cook/blob/main/apps/ios/Cook/Views/LearnedDishesView.swift)
+- [FridgeView.swift](https://github.com/YunYouJun/cook/blob/main/apps/ios/Cook/Views/FridgeView.swift)
+- [PrivateRecipesView.swift](https://github.com/YunYouJun/cook/blob/main/apps/ios/Cook/Views/PrivateRecipesView.swift)
 - [0005-app-icon.md](../decisions/0005-app-icon.md)
 
 ## 5 项创意优化方向
