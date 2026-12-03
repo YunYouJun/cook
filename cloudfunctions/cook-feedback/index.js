@@ -10,9 +10,8 @@
  * - `export`: maintainers pull everything for the recipe-data-review skill.
  *   Only over the HTTP trigger (GET) with the COOK_FEEDBACK_EXPORT_TOKEN header.
  *
- * The web app calls the function through the CloudBase SDK. The native iOS app
- * has no CloudBase SDK, so it POSTs the same `report` / `signal` / `feedback`
- * bodies to the HTTP trigger, under the same device id and daily quota.
+ * Web and native apps POST report, signal and feedback bodies to the HTTP
+ * trigger, which uses the device id for deduplication and daily quotas.
  *
  * All collections are ADMINONLY; clients only reach them through this
  * function. Raw device ids and uids are hashed before they are stored as a

@@ -1,5 +1,5 @@
 import type { AppFeedback, FeedbackReceipt, RecipeReport, SearchSignal } from '~/adapters/feedback'
-import { callGuestFeedback, createFeedbackRemote } from '~/adapters/feedback'
+import { createFeedbackRemote } from '~/adapters/feedback'
 import { getDeviceId, signalKey } from '~/utils/feedback'
 import { feedbackContext, feedbackEnvironment } from '~/utils/feedbackContext'
 
@@ -10,15 +10,13 @@ const sentSignals = new Set<string>()
  * cloud function. Signals are best effort and never surface errors.
  */
 export function useRecipeFeedback() {
-  const auth = useYunlefunAuth()
   const config = useRuntimeConfig().public
   const environment = feedbackEnvironment(import.meta.client ? window.location.origin : '', import.meta.dev)
-  const remote = (entryPoint: 'recipe-detail' | 'app-feedback' | 'search') => createFeedbackRemote(async (name, data) => {
-    if (environment === 'test')
-      return callGuestFeedback(data)
-    await auth.initialize()
-    return auth.isAuthenticated.value ? auth.callFunction(name, data) : callGuestFeedback(data)
-  }, getDeviceId(), { environment, version: config.feedbackVersion, context: feedbackContext(entryPoint, window.location, config.feedbackBuild, config.feedbackRecipeVersion) })
+  const remote = (entryPoint: 'recipe-detail' | 'app-feedback' | 'search') => createFeedbackRemote(getDeviceId(), {
+    environment,
+    version: config.feedbackVersion,
+    context: feedbackContext(entryPoint, window.location, config.feedbackBuild, config.feedbackRecipeVersion),
+  })
 
   async function report(input: RecipeReport): Promise<void> {
     await remote('recipe-detail').report(input)

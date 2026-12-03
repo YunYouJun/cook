@@ -181,6 +181,13 @@ async function getCloudbaseAuth(env: string): Promise<CloudbaseAuthClient> {
   return cachedCloudbaseAuth
 }
 
+/** Read the current SDK token on demand so it stays out of reactive state. */
+export async function getCloudbaseAccessToken(env: string): Promise<string | null> {
+  const auth = await getCloudbaseAuth(env)
+  const session = await readAuthenticatedSession(auth)
+  return session?.access_token ?? null
+}
+
 /** Call a cloud function on the same CloudBase app that holds the SSO session. */
 export async function callCloudbaseFunction(
   env: string,
@@ -201,7 +208,7 @@ export async function callCloudbaseFunction(
   return response.result
 }
 
-async function readAuthenticatedAccount(auth: CloudbaseAuthClient): Promise<YunlefunAccount | null> {
+async function readAuthenticatedSession(auth: CloudbaseAuthClient): Promise<CloudbaseSession | null> {
   const sessionResult = await auth.getSession()
   const session = sessionResult.data?.session
   if (sessionResult.error
@@ -212,6 +219,13 @@ async function readAuthenticatedAccount(auth: CloudbaseAuthClient): Promise<Yunl
     return null
   }
 
+  return session
+}
+
+async function readAuthenticatedAccount(auth: CloudbaseAuthClient): Promise<YunlefunAccount | null> {
+  const session = await readAuthenticatedSession(auth)
+  if (!session)
+    return null
   const userResult = await auth.getUser()
   if (userResult.error)
     return null

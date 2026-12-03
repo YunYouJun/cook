@@ -1,5 +1,5 @@
 import type { UserDataLocal, UserDataSyncScheduler } from '~/utils/userDataSync'
-import { createCloudbaseUserDataRemote } from '~/adapters/userData'
+import { createUserDataRemote, postUserDataHttp } from '~/adapters/userData'
 import { favoriteEntries } from '~/composables/store/favorite'
 import { recipeHistories } from '~/composables/store/history'
 import { localUserData } from '~/composables/store/userData'
@@ -90,10 +90,11 @@ export function useUserDataSync() {
           return
         }
         state.value = { ...state.value, errorMessage: '', status: 'syncing' }
-        const remote = createCloudbaseUserDataRemote((name, data) => {
+        const remote = createUserDataRemote(async (name, data) => {
+          const token = await auth.getAccessToken()
           if (!isCurrent())
             throw new UserDataSyncError('cancelled')
-          return auth.callFunction(name, data)
+          return token ? postUserDataHttp(data, token) : auth.callFunction(name, data)
         })
         await syncUserData(current, local, remote, Date.now(), isCurrent)
         if (uid.value === current)

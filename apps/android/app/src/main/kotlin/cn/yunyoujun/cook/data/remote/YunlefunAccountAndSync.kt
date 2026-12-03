@@ -724,7 +724,7 @@ class UserDataSyncService(
     }
 
     companion object {
-        const val ENDPOINT = "https://yunlefun-8g7ybcxc7345c490.api.tcloudbasegateway.com/v1/functions/cook-user-data"
+        const val ENDPOINT = "https://api.yunle.fun/cook-user-data"
 
         fun sha256Hex(input: String): String =
             MessageDigest.getInstance("SHA-256")
