@@ -4,7 +4,7 @@ import { computed, effectScope, ref, watch } from 'vue'
 
 vi.unmock('vue')
 const remote = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn() }))
-vi.mock('../apps/web/app/adapters/userData', () => ({ createCloudbaseUserDataRemote: () => remote }))
+vi.mock('../apps/web/app/adapters/userData', () => ({ createUserDataRemote: () => remote }))
 
 describe('account scope failure recovery', () => {
   let effects: ReturnType<typeof effectScope>

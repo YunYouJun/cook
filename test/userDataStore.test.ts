@@ -2,7 +2,7 @@ import type { RecipeItem } from '../apps/web/app/types'
 import type { DbRecipeItem } from '../apps/web/app/utils/db'
 import { createHash, webcrypto } from 'node:crypto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createCloudbaseUserDataRemote, USER_DATA_FUNCTION } from '../apps/web/app/adapters/userData'
+import { createUserDataRemote, USER_DATA_FUNCTION } from '../apps/web/app/adapters/userData'
 import { favoriteEntries, setFavoriteEntries, toggleFavorite } from '../apps/web/app/composables/store/favorite'
 import { addRecipeHistory, clearRecipeHistories, recipeHistories, removeRecipeHistory } from '../apps/web/app/composables/store/history'
 import { exportLocalUserData, importLocalUserData, localUserData } from '../apps/web/app/composables/store/userData'
@@ -123,7 +123,7 @@ describe('localUserData', () => {
   })
 })
 
-describe('createCloudbaseUserDataRemote', () => {
+describe('createUserDataRemote', () => {
   const document = {
     version: 1 as const,
     favorites: [{ id: 1, time: NOW }],
@@ -136,7 +136,7 @@ describe('createCloudbaseUserDataRemote', () => {
 
   it('reads through the cook-user-data function without naming a uid', async () => {
     const callFunction = vi.fn(async () => ({ ok: true, protocolVersion: 2, document: { favorites: [] } }))
-    const remote = createCloudbaseUserDataRemote(callFunction)
+    const remote = createUserDataRemote(callFunction)
 
     await expect(remote.read('u1')).resolves.toEqual({ favorites: [] })
     expect(callFunction).toHaveBeenCalledWith(USER_DATA_FUNCTION, { action: 'get', ownerDigest })
@@ -144,20 +144,20 @@ describe('createCloudbaseUserDataRemote', () => {
   })
 
   it('returns null when the account has no document', async () => {
-    const remote = createCloudbaseUserDataRemote(async () => ({ ok: true, protocolVersion: 2, document: null }))
+    const remote = createUserDataRemote(async () => ({ ok: true, protocolVersion: 2, document: null }))
     await expect(remote.read('u1')).resolves.toBeNull()
   })
 
   it('returns the atomically accepted document without naming a uid', async () => {
     const callFunction = vi.fn(async () => ({ ok: true, updatedAt: NOW, document, protocolVersion: 2 }))
-    await expect(createCloudbaseUserDataRemote(callFunction).write('u1', document)).resolves.toEqual(document)
+    await expect(createUserDataRemote(callFunction).write('u1', document)).resolves.toEqual(document)
     expect(callFunction).toHaveBeenCalledWith(USER_DATA_FUNCTION, { action: 'sync', ownerDigest, document })
   })
 
   it('surfaces function failures', async () => {
-    const remote = createCloudbaseUserDataRemote(async () => ({ ok: false, code: 'LOGIN_REQUIRED' }))
+    const remote = createUserDataRemote(async () => ({ ok: false, code: 'LOGIN_REQUIRED' }))
     await expect(remote.read('u1')).rejects.toMatchObject({ code: 'login_required' })
     await expect(remote.write('u1', document)).rejects.toMatchObject({ code: 'login_required' })
-    await expect(createCloudbaseUserDataRemote(async () => null).read('u1')).rejects.toThrow('unknown')
+    await expect(createUserDataRemote(async () => null).read('u1')).rejects.toThrow('unknown')
   })
 })

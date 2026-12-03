@@ -11,12 +11,29 @@ interface FunctionResult {
   protocolVersion?: number
 }
 
+export async function postUserDataHttp(data: Record<string, unknown>, token: string): Promise<unknown> {
+  const response = await fetch(`https://api.yunle.fun/${USER_DATA_FUNCTION}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+    credentials: 'omit',
+    redirect: 'error',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(20000),
+    body: JSON.stringify(data),
+  })
+  if (response.ok)
+    return response.json()
+
+  const failure = await response.json().catch(() => null)
+  return { ok: false, code: failure?.code ?? (response.status === 401 ? 'LOGIN_REQUIRED' : undefined) }
+}
+
 /**
  * Talks to the `cook-user-data` cloud function, which stores one document per
  * account. The function takes the account from the verified session, so the
  * client never names a uid.
  */
-export function createCloudbaseUserDataRemote(callFunction: CloudbaseFunctionCaller): UserDataRemote {
+export function createUserDataRemote(callFunction: CloudbaseFunctionCaller): UserDataRemote {
   function throwFunctionFailure(code: unknown): void {
     if (code === 'MEMBERSHIP_REQUIRED')
       throw new UserDataSyncError('membership_required')

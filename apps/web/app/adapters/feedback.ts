@@ -1,7 +1,4 @@
-import type { CloudbaseFunctionCaller } from './yunlefunAuth'
 import type { FeedbackContext, FeedbackEnvironment } from '~/utils/feedbackContext'
-
-export const FEEDBACK_FUNCTION = 'cook-feedback'
 
 export type FeedbackKind = 'video' | 'text' | 'stuff' | 'info' | 'other'
 export type LinkIssue = '' | 'unavailable' | 'loading' | 'login' | 'wrong-content' | 'other'
@@ -58,9 +55,9 @@ interface FunctionResult {
   receipt?: unknown
 }
 
-/** Use the existing native HTTP entry for signed-out feedback; never send cookies or a claimed UID. */
-export async function callGuestFeedback(data: Record<string, unknown>, fetcher: typeof fetch = fetch): Promise<unknown> {
-  const name = data.environment === 'test' ? 'cook-feedback-test' : FEEDBACK_FUNCTION
+/** The public feedback endpoint identifies all Web submissions by device ID. */
+async function postFeedbackHttp(data: Record<string, unknown>, fetcher: typeof fetch): Promise<unknown> {
+  const name = data.environment === 'test' ? 'cook-feedback-test' : 'cook-feedback'
   const response = await fetcher(`https://api.yunle.fun/${name}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -75,13 +72,9 @@ export async function callGuestFeedback(data: Record<string, unknown>, fetcher: 
   return result
 }
 
-/**
- * Talks to the `cook-feedback` cloud function. Signing in is optional: the
- * function falls back to the random device id to deduplicate and rate limit.
- */
-export function createFeedbackRemote(callFunction: CloudbaseFunctionCaller, deviceId: string, metadata?: { environment: FeedbackEnvironment, version: string, context: FeedbackContext }) {
+export function createFeedbackRemote(deviceId: string, metadata?: { environment: FeedbackEnvironment, version: string, context: FeedbackContext }, fetcher: typeof fetch = fetch) {
   async function call(data: Record<string, unknown>): Promise<FunctionResult> {
-    const result = await callFunction(metadata?.environment === 'test' ? 'cook-feedback-test' : FEEDBACK_FUNCTION, { ...data, ...metadata, deviceId }) as FunctionResult | null
+    const result = await postFeedbackHttp({ ...data, ...metadata, deviceId }, fetcher) as FunctionResult | null
     if (!result || result.ok !== true)
       throw new FeedbackError(result?.code ?? 'UNKNOWN_ERROR')
     return result

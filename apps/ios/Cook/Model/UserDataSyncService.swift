@@ -21,10 +21,10 @@ protocol UserDataSyncServing {
     func sync(_ document: UserDataDocument, credential: YunlefunCredential) async throws -> UserDataDocument
 }
 
-/// Official authenticated function invocation; no public route or platform key.
+/// Authenticated Cook API for cross-device user data.
 struct UserDataSyncService: UserDataSyncServing {
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
-    nonisolated static let endpoint = URL(string: "https://yunlefun-8g7ybcxc7345c490.api.tcloudbasegateway.com/v1/functions/cook-user-data")!
+    nonisolated static let endpoint = URL(string: "https://api.yunle.fun/cook-user-data")!
     private static let defaultSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false

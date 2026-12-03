@@ -228,6 +228,9 @@ class P3AndP4ContractsTest {
                     connectTimeoutMs: Int,
                     readTimeoutMs: Int,
                 ): HttpResponsePayload {
+                    assertEquals("https://api.yunle.fun/cook-user-data", url)
+                    assertEquals("POST", method)
+                    assertEquals("Bearer ${cred.accessToken}", headers["Authorization"])
                     capturedSyncBody = Json.parseToJsonElement(jsonBody!!).jsonObject
                     return HttpResponsePayload(
                         statusCode = 200,
@@ -250,6 +253,8 @@ class P3AndP4ContractsTest {
             },
         )
         val syncedDoc = syncService.sync(UserDataDocument(), cred)
+        assertEquals(setOf("action", "document", "ownerDigest"), capturedSyncBody?.keys)
+        assertEquals("sync", capturedSyncBody?.get("action")?.jsonPrimitive?.content)
         assertEquals(1, syncedDoc.favorites.size)
         assertEquals(
             UserDataSyncService.sha256Hex("user-uid-42"),

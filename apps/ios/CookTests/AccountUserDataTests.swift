@@ -595,9 +595,15 @@ final class AccountUserDataTests: XCTestCase {
     func testTransportUsesFixedEndpointAndHeaderOnlyCredentials() async throws {
         let credential = auth("a")
         let service = UserDataSyncService { request in
-            XCTAssertEqual(request.url, UserDataSyncService.endpoint)
+            XCTAssertEqual(request.url?.absoluteString, "https://api.yunle.fun/cook-user-data")
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer public-test-token")
             let body = try XCTUnwrap(request.httpBody)
+            let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            XCTAssertEqual(Set(fields.keys), ["action", "document", "ownerDigest"])
+            XCTAssertEqual(fields["action"] as? String, "sync")
+            XCTAssertEqual(fields["ownerDigest"] as? String, "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb")
             XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("public-test-token"))
             let document = try JSONEncoder().encode(UserDataDocument())
             let response = Data("{\"ok\":true,\"protocolVersion\":2,\"document\":\(String(decoding: document, as: UTF8.self))}".utf8)

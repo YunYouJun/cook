@@ -13,10 +13,10 @@ describe('recipe feedback sources', () => {
 
   it('sends the selected issue and source snapshot through the existing report transport', async () => {
     const calls: unknown[] = []
-    const remote = createFeedbackRemote(async (_name, body) => {
-      calls.push(body)
-      return { ok: true }
-    }, 'device-0123456789abcdef')
+    const remote = createFeedbackRemote('device-0123456789abcdef', undefined, async (_url, request) => {
+      calls.push(JSON.parse(String(request?.body)))
+      return Response.json({ ok: true })
+    })
     await remote.report({ recipeId: 708, recipeName: '土豆炖排骨', kind: 'text', sourceBv: '', sourceLink: 'https://example.com/recipe' })
     expect(calls).toEqual([{ action: 'report', platform: 'web', deviceId: 'device-0123456789abcdef', recipeId: 708, recipeName: '土豆炖排骨', kind: 'text', sourceBv: '', sourceLink: 'https://example.com/recipe' }])
   })

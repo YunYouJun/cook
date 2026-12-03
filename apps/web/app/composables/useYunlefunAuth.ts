@@ -6,6 +6,7 @@ import {
   callCloudbaseFunction,
   createCloudbaseIdentityAdapter,
   createWebYunlefunAuthorizationAdapter,
+  getCloudbaseAccessToken,
 } from '~/adapters/yunlefunAuth'
 import { isAuthCallbackUrl, isNativeAuthCallbackUrl, nativeReturnUrl } from '~/utils/authInitialization'
 import { createYunlefunAuthController } from '~/utils/yunlefunAuth'
@@ -91,6 +92,7 @@ export function useYunlefunAuth() {
     configurationMessage: readonly(configurationMessage),
     errorMessage: computed(() => snapshot.value.errorMessage),
     callFunction,
+    getAccessToken: async () => isAuthenticated.value ? getCloudbaseAccessToken(cloudbaseEnv) : null,
     initialize,
     isAuthenticated,
     isConfigured,
