@@ -26,7 +26,7 @@ describe('account scope failure recovery', () => {
         states.set(key, ref(create()))
       return states.get(key) as Ref<T>
     })
-    vi.stubGlobal('useYunlefunAuth', () => ({ isAuthenticated: authenticated, account, callFunction: vi.fn() }))
+    vi.stubGlobal('useYunlefunAuth', () => ({ isAuthenticated: authenticated, account }))
     remote.read.mockReset().mockResolvedValue({ version: 1, favorites: [], favoriteRemovals: [], histories: [], historyRemovals: [], historyClearedAt: 0 })
     remote.write.mockReset().mockImplementation(async (_uid, document) => document)
   })
