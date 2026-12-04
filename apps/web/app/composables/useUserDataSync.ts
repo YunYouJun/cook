@@ -90,11 +90,13 @@ export function useUserDataSync() {
           return
         }
         state.value = { ...state.value, errorMessage: '', status: 'syncing' }
-        const remote = createUserDataRemote(async (name, data) => {
+        const remote = createUserDataRemote(async (_name, data) => {
           const token = await auth.getAccessToken()
           if (!isCurrent())
             throw new UserDataSyncError('cancelled')
-          return token ? postUserDataHttp(data, token) : auth.callFunction(name, data)
+          if (!token)
+            throw new UserDataSyncError('login_required')
+          return postUserDataHttp(data, token)
         })
         await syncUserData(current, local, remote, Date.now(), isCurrent)
         if (uid.value === current)
