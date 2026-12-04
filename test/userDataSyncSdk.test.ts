@@ -108,30 +108,37 @@ describe('authenticated user data sync transports', () => {
     expect(sdkCall).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ['MEMBERSHIP_REQUIRED', '跨平台同步需要有效的云乐坊会员，本机记录已保留'],
-    ['LOGIN_REQUIRED', '请重新登录后同步，本机记录已保留'],
-  ])('shows %s and stops automatic retries for a gateway-mode SDK response', async (code, message) => {
-    // SDK 3.7.1 returns coded gateway failures without a `result` envelope.
-    sdkCall.mockResolvedValue({ code, requestId: 'public-fixture' })
+  it('stops without falling back to the SDK when no Bearer token is available', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', fetcher)
     const page = await openSyncStatus()
-    await vi.waitFor(() => expect(page.text()).toBe(message))
+    await vi.waitFor(() => expect(page.text()).toBe('请重新登录后同步，本机记录已保留'))
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(sdkCall).toHaveBeenCalledTimes(1)
-    expect(sdkCall).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: 'capabilities' }) }))
+    expect(sdkCall).not.toHaveBeenCalled()
+    expect(fetcher).not.toHaveBeenCalled()
     const { favoriteEntries } = await import('../apps/web/app/composables/store/favorite')
     expect(favoriteEntries.value).toEqual([])
   })
 
-  it('retries a transient coded failure and reaches the synced state', async () => {
-    sdkCall.mockResolvedValueOnce({ code: 'INTERNAL_ERROR' }).mockResolvedValue({
-      result: { ok: true, protocolVersion: 2, document: { version: 1, favorites: [], favoriteRemovals: [], histories: [], historyRemovals: [], historyClearedAt: 0 } },
-    })
+  it('retries a transient HTTP failure and reaches the synced state', async () => {
+    getSession.mockResolvedValue({ data: { session: { access_token: 'test-access-token' } } })
+    let calls = 0
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (_url, request) => {
+      calls++
+      if (calls === 1)
+        return new Response('server error', { status: 500 })
+      const body = JSON.parse(String(request?.body))
+      return Response.json({
+        ok: true,
+        protocolVersion: 2,
+        document: body.document ?? { version: 1, favorites: [], favoriteRemovals: [], histories: [], historyRemovals: [], historyClearedAt: 0 },
+      })
+    }))
     const page = await openSyncStatus()
     await vi.waitFor(() => expect(page.text()).toBe('云端同步失败'))
     await vi.advanceTimersByTimeAsync(1000)
     await vi.waitFor(() => expect(page.text()).toBe('synced'))
-    expect(sdkCall).toHaveBeenCalledTimes(3)
-    expect(registerFunctions).toHaveBeenCalledOnce()
+    expect(calls).toBe(3)
+    expect(sdkCall).not.toHaveBeenCalled()
   })
 })
