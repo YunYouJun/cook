@@ -3,7 +3,6 @@ import type {
   YunlefunAuthSnapshot,
 } from '~/utils/yunlefunAuth'
 import {
-  callCloudbaseFunction,
   createCloudbaseIdentityAdapter,
   createWebYunlefunAuthorizationAdapter,
   getCloudbaseAccessToken,
@@ -80,18 +79,10 @@ export function useYunlefunAuth() {
     publishSnapshot(snapshot)
   }
 
-  /** Call a CloudBase cloud function as the signed-in account. */
-  async function callFunction(name: string, data: Record<string, unknown>): Promise<unknown> {
-    if (!cloudbaseEnv)
-      throw new Error('CloudBase is not configured')
-    return callCloudbaseFunction(cloudbaseEnv, name, data)
-  }
-
   return {
     account: computed(() => snapshot.value.account),
     configurationMessage: readonly(configurationMessage),
     errorMessage: computed(() => snapshot.value.errorMessage),
-    callFunction,
     getAccessToken: async () => isAuthenticated.value ? getCloudbaseAccessToken(cloudbaseEnv) : null,
     initialize,
     isAuthenticated,

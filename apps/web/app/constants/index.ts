@@ -8,7 +8,7 @@ export * from './acknowledgements'
 export const iosAppName = '云食册'
 
 export const namespace = 'cook'
-export const lastDbUpdated = '2026-11-29 03:03:36'
+export const lastDbUpdated = '2026-12-4 16:44:11'
 
 export const icp = '苏ICP备17038157号'
 

@@ -14,8 +14,7 @@ describe('private app feedback transport', () => {
   it.each(['production', 'test'] as const)('posts signed-in %s feedback over HTTP', async (environment) => {
     vi.spyOn(feedbackRouting, 'feedbackEnvironment').mockReturnValue(environment)
     vi.stubGlobal('useRuntimeConfig', () => ({ public: { feedbackVersion: '2.0.1', feedbackBuild: '', feedbackRecipeVersion: '' } }))
-    const callFunction = vi.fn()
-    vi.stubGlobal('useYunlefunAuth', () => ({ isAuthenticated: { value: true }, initialize: vi.fn(), callFunction }))
+    vi.stubGlobal('useYunlefunAuth', () => ({ isAuthenticated: { value: true }, initialize: vi.fn() }))
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ ok: true, receipt }))
     vi.stubGlobal('fetch', fetcher)
     const input = { category: 'bug' as const, note: 'test feedback', submissionId: 'same-key-123' }
@@ -33,7 +32,6 @@ describe('private app feedback transport', () => {
       context: expect.objectContaining({ entryPoint: 'app-feedback' }),
       version: '2.0.1',
     })
-    expect(callFunction).not.toHaveBeenCalled()
   })
 
   it('retains private return links only for the exact Support ticket', async () => {

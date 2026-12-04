@@ -8,12 +8,10 @@ type Register = (sdk: CloudbaseSdk) => void
 interface CloudbaseGlobals {
   cloudbase?: CloudbaseSdk
   registerAuth?: Register
-  registerFunctions?: Register
 }
 
 export interface CloudbaseRuntime {
   app: CloudbaseApp
-  loadFunctions: () => Promise<void>
 }
 
 // Use the same pinned release as the npm fallback and its persisted sessions.
@@ -43,18 +41,13 @@ async function initFromCdn(env: string) {
     throw new TypeError('CloudBase CDN core did not initialize')
 
   await loadScript('cloudbase.auth.js')
-  return createRuntime(sdk, env, host.registerAuth, async (app) => {
-    await loadScript('cloudbase.functions.js')
-    if (typeof app.callFunction !== 'function')
-      host.registerFunctions?.(sdk)
-  })
+  return createRuntime(sdk, env, host.registerAuth)
 }
 
 function createRuntime(
   sdk: CloudbaseSdk,
   env: string,
   registerAuth?: Register,
-  loadCdnFunctions?: (app: CloudbaseApp) => Promise<void>,
 ): CloudbaseRuntime {
   const app: CloudbaseApp = sdk.init({
     auth: { detectSessionInUrl: false },
@@ -67,31 +60,7 @@ function createRuntime(
   if (typeof app.auth !== 'function')
     throw new TypeError('CloudBase auth did not register')
 
-  let functions: Promise<void> | undefined
-
-  return {
-    app,
-    async loadFunctions() {
-      if (typeof app.callFunction === 'function')
-        return
-
-      functions ??= (async () => {
-        // Register a bundled module on this same app if its CDN script fails.
-        await loadCdnFunctions?.(app).catch(() => undefined)
-        if (typeof app.callFunction !== 'function') {
-          const { registerFunctions } = await import('@cloudbase/js-sdk/functions')
-          if (typeof app.callFunction !== 'function')
-            registerFunctions(sdk)
-        }
-        if (typeof app.callFunction !== 'function')
-          throw new TypeError('CloudBase functions did not register')
-      })().catch((error) => {
-        functions = undefined
-        throw error
-      })
-      return functions
-    },
-  }
+  return { app }
 }
 
 function loadScript(file: string): Promise<void> {

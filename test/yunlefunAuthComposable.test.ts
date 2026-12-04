@@ -11,7 +11,6 @@ const adapters = vi.hoisted(() => ({
 }))
 
 vi.mock('../apps/web/app/adapters/yunlefunAuth', () => ({
-  callCloudbaseFunction: vi.fn(),
   createCloudbaseIdentityAdapter: () => ({
     restore: adapters.restore,
     adopt: adapters.adopt,

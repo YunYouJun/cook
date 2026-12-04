@@ -58,12 +58,6 @@ export type CloudbaseFunctionCaller = (name: string, data: Record<string, unknow
 
 export interface CloudbaseApp {
   auth: (options?: { persistence: 'session' }) => CloudbaseAuthClient
-  callFunction: (options: { name: string, data: Record<string, unknown> }) => Promise<{
-    code?: string
-    errCode?: number | string
-    errMsg?: string
-    result?: unknown
-  } | undefined>
 }
 
 export interface CloudbaseIdentityDependencies {
@@ -186,26 +180,6 @@ export async function getCloudbaseAccessToken(env: string): Promise<string | nul
   const auth = await getCloudbaseAuth(env)
   const session = await readAuthenticatedSession(auth)
   return session?.access_token ?? null
-}
-
-/** Call a cloud function on the same CloudBase app that holds the SSO session. */
-export async function callCloudbaseFunction(
-  env: string,
-  name: string,
-  data: Record<string, unknown>,
-): Promise<unknown> {
-  // Initialise auth first so the call carries the signed-in session.
-  await getCloudbaseAuth(env)
-  const { app, loadFunctions } = await getCloudbase(env)
-  await loadFunctions()
-  const response = await app.callFunction({ name, data })
-  // A missing result means the call itself failed (not deployed, crashed, …).
-  if (!response || response.result === undefined) {
-    // Gateway-mode SDK calls put coded failures outside the result envelope.
-    const code = response?.code ?? response?.errCode
-    throw Object.assign(new Error(`CloudBase function ${name} failed: ${code ?? response?.errMsg ?? 'no result'}`), { code })
-  }
-  return response.result
 }
 
 async function readAuthenticatedSession(auth: CloudbaseAuthClient): Promise<CloudbaseSession | null> {

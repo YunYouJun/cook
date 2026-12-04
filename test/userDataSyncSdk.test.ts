@@ -5,22 +5,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, h, ref, shallowRef, watch } from 'vue'
 
 vi.unmock('vue')
-const { sdkApp, sdkCall, getSession, registerFunctions } = vi.hoisted(() => {
-  const sdkCall = vi.fn()
+const { sdkApp, getSession } = vi.hoisted(() => {
   const getSession = vi.fn()
-  const sdkApp = { auth: () => ({ getSession }), callFunction: undefined as typeof sdkCall | undefined }
+  const sdkApp = { auth: () => ({ getSession }) }
   return {
     sdkApp,
     getSession,
-    sdkCall,
-    registerFunctions: vi.fn(() => { sdkApp.callFunction = sdkCall }),
   }
 })
 vi.mock('@cloudbase/js-sdk/app', () => ({
   default: { init: () => sdkApp },
 }))
 vi.mock('@cloudbase/js-sdk/auth', () => ({ registerAuth: vi.fn() }))
-vi.mock('@cloudbase/js-sdk/functions', () => ({ registerFunctions }))
 
 describe('authenticated user data sync transports', () => {
   let wrapper: ReturnType<typeof mount> | undefined
@@ -29,10 +25,7 @@ describe('authenticated user data sync transports', () => {
     vi.resetModules()
     vi.useFakeTimers()
     localStorage.clear()
-    sdkApp.callFunction = undefined
-    registerFunctions.mockClear()
     getSession.mockReset().mockResolvedValue({ data: { session: {} } })
-    sdkCall.mockReset()
     vi.stubGlobal('crypto', webcrypto)
     vi.stubGlobal('computed', computed)
     vi.stubGlobal('watch', watch)
@@ -52,13 +45,12 @@ describe('authenticated user data sync transports', () => {
   })
 
   async function openSyncStatus() {
-    const { callCloudbaseFunction, getCloudbaseAccessToken } = await import('../apps/web/app/adapters/yunlefunAuth')
+    const { getCloudbaseAccessToken } = await import('../apps/web/app/adapters/yunlefunAuth')
     const { useUserDataSync } = await import('../apps/web/app/composables/useUserDataSync')
     vi.stubGlobal('useYunlefunAuth', () => ({
       isAuthenticated: shallowRef(true),
       account: ref({ uid: 'u1' }),
       getAccessToken: () => getCloudbaseAccessToken('test-environment'),
-      callFunction: (name: string, data: Record<string, unknown>) => callCloudbaseFunction('test-environment', name, data),
     }))
     wrapper = mount(defineComponent({
       setup() {
@@ -91,13 +83,12 @@ describe('authenticated user data sync transports', () => {
     const page = await openSyncStatus()
     await vi.waitFor(() => expect(page.text()).toBe('synced'))
     expect(actions).toEqual(['capabilities', 'get', 'sync'])
-    expect(sdkCall).not.toHaveBeenCalled()
   })
 
   it.each([
     [401, '', '请重新登录后同步，本机记录已保留'],
     [403, '{"ok":false,"code":"MEMBERSHIP_REQUIRED"}', '跨平台同步需要有效的云乐坊会员，本机记录已保留'],
-  ] as const)('preserves HTTP %i failures without retrying through the SDK', async (status, body, message) => {
+  ] as const)('preserves HTTP %i failures without retrying', async (status, body, message) => {
     getSession.mockResolvedValue({ data: { session: { access_token: 'test-access-token' } } })
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(body, { status }))
     vi.stubGlobal('fetch', fetcher)
@@ -105,16 +96,14 @@ describe('authenticated user data sync transports', () => {
     await vi.waitFor(() => expect(page.text()).toBe(message))
     await vi.advanceTimersByTimeAsync(60_000)
     expect(fetcher).toHaveBeenCalledOnce()
-    expect(sdkCall).not.toHaveBeenCalled()
   })
 
-  it('stops without falling back to the SDK when no Bearer token is available', async () => {
+  it('stops without network calls when no Bearer token is available', async () => {
     const fetcher = vi.fn<typeof fetch>()
     vi.stubGlobal('fetch', fetcher)
     const page = await openSyncStatus()
     await vi.waitFor(() => expect(page.text()).toBe('请重新登录后同步，本机记录已保留'))
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(sdkCall).not.toHaveBeenCalled()
     expect(fetcher).not.toHaveBeenCalled()
     const { favoriteEntries } = await import('../apps/web/app/composables/store/favorite')
     expect(favoriteEntries.value).toEqual([])
@@ -139,6 +128,5 @@ describe('authenticated user data sync transports', () => {
     await vi.advanceTimersByTimeAsync(1000)
     await vi.waitFor(() => expect(page.text()).toBe('synced'))
     expect(calls).toBe(3)
-    expect(sdkCall).not.toHaveBeenCalled()
   })
 })
