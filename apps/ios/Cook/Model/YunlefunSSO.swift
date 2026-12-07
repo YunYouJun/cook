@@ -1,7 +1,6 @@
-import CryptoKit
 import Darwin
 import Foundation
-import Security
+import YunleAuth
 
 /// 与 @yunlefun/sso 的 SSO v3 协议一致；不接收 URL 中的会话或长期凭据。
 struct YunlefunSSO {
@@ -33,7 +32,7 @@ struct YunlefunSSO {
             URLQueryItem(name: "redirect_uri", value: Self.redirectURI),
             URLQueryItem(name: "scope", value: Self.scope),
             URLQueryItem(name: "nonce", value: nonce),
-            URLQueryItem(name: "code_challenge", value: Data(SHA256.hash(data: Data(verifier.utf8))).base64URL),
+            URLQueryItem(name: "code_challenge", value: PkceUtils.sha256Base64URL(Data(verifier.utf8))),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "prompt", value: "select_account"),
         ]
@@ -59,7 +58,7 @@ struct YunlefunSSO {
             throw YunlefunAccountError.invalidCallback
         }
         let encoded = String(fragment.dropFirst("ylf_sso=".count))
-        guard let data = Data(base64URL: encoded),
+        guard let data = PkceUtils.decodeBase64URL(encoded),
               let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               Set(payload.keys).isSubset(of: ["nonce", "iss", "ok", "code", "reason"]),
               payload["nonce"] as? String == nonce, payload["iss"] as? String == Self.issuer,
@@ -88,11 +87,11 @@ struct YunlefunSSO {
     }
 
     static func randomToken() throws -> String {
-        var bytes = [UInt8](repeating: 0, count: 32)
-        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
+        do {
+            return try PkceUtils.generateRandomToken(byteCount: 32)
+        } catch {
             throw YunlefunAccountError.secureStorage
         }
-        return Data(bytes).base64URL
     }
 }
 
@@ -148,7 +147,7 @@ struct YunlefunAccountWebHandoff {
 
     init(now: Date = Date()) throws {
         verifier = try YunlefunSSO.randomToken()
-        request = Data(SHA256.hash(data: Data(verifier.utf8))).base64URL
+        request = PkceUtils.sha256Base64URL(Data(verifier.utf8))
         validity = Validity(now: now)
     }
 
@@ -205,19 +204,5 @@ struct YunlefunAccountWebHandoff {
     private func approvalFields(binding: String) -> [String: String] {
         return ["action": "approveCookWebHandoff", "clientId": YunlefunSSO.clientID,
                 "verifier": verifier, "binding": binding]
-    }
-}
-
-extension Data {
-    fileprivate var base64URL: String {
-        base64EncodedString().replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-    }
-
-    fileprivate init?(base64URL: String) {
-        guard !base64URL.isEmpty,
-              base64URL.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil else { return nil }
-        let value = base64URL.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        self.init(base64Encoded: value + String(repeating: "=", count: (4 - value.count % 4) % 4))
     }
 }
