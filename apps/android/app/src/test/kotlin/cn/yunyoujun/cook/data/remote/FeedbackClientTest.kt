@@ -18,7 +18,7 @@ class FeedbackClientTest {
         val capturedUrls = ArrayList<String>()
         val capturedBodies = ArrayList<String>()
         val client = FeedbackClient(
-            rawEndpoint = "https://api.yunle.fun/cook-feedback",
+            rawEndpoint = "https://api.yunle.fun/v1/cook/feedback",
             version = "2.0.0-alpha.1",
             build = "1",
             environment = "test",
@@ -33,7 +33,7 @@ class FeedbackClientTest {
             },
         )
 
-        assertEquals("https://api.yunle.fun/cook-feedback-test", client.endpoint)
+        assertEquals("https://api.yunle.fun/v1/cook/feedback/test", client.endpoint)
         val receipt = client.sendAppFeedback(
             category = AppFeedbackCategory.IDEA,
             note = "希望支持工作台计时",

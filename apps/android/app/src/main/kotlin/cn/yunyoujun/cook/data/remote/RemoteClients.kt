@@ -373,10 +373,11 @@ class FeedbackClient(
             if (trimmed.isEmpty()) return null
             val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
             if (uri.scheme?.lowercase() != "https" || uri.host.isNullOrEmpty()) return null
+            val path = uri.path.trimEnd('/')
             if (environment == "test" && uri.host.equals("api.yunle.fun", ignoreCase = true) &&
-                uri.path.trimEnd('/') == "/cook-feedback"
+                (path == "/v1/cook/feedback" || path == "/cook-feedback")
             ) {
-                return "https://api.yunle.fun/cook-feedback-test"
+                return "https://api.yunle.fun/v1/cook/feedback/test"
             }
             return uri.toString()
         }

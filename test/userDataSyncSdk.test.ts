@@ -50,27 +50,39 @@ describe('authenticated user data sync transports', () => {
     return wrapper
   }
 
-  it('uses the current Bearer token for capabilities, get and sync', async () => {
+  it('uses the canonical REST /v1/cook/user-data* endpoints with X-Cook-Owner-Digest', async () => {
     const ownerDigest = createHash('sha256').update('u1').digest('hex')
-    const actions: string[] = []
-    const getToken = () => `test-access-token-${actions.length}`
+    const calls: string[] = []
+    const getToken = () => `test-access-token-${calls.length}`
     getAccessToken.mockImplementation(async () => getToken())
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, request) => {
-      expect(url).toBe('https://api.yunle.fun/cook-user-data')
+      const expectedAuth = `Bearer ${getToken()}`
+      calls.push(`${request?.method ?? 'GET'} ${String(url)}`)
       expect(request).toMatchObject({
-        method: 'POST',
         credentials: 'omit',
         redirect: 'error',
-        headers: { 'Authorization': `Bearer ${getToken()}`, 'Content-Type': 'application/json' },
+        headers: expect.objectContaining({
+          'Authorization': expectedAuth,
+          'X-Cook-Owner-Digest': ownerDigest,
+        }),
       })
-      const body = JSON.parse(String(request?.body))
-      expect(body).toEqual({ action: body.action, ownerDigest, ...(body.action === 'sync' ? { document: expect.objectContaining({ version: 1 }) } : {}) })
-      actions.push(body.action)
-      return Response.json({ ok: true, protocolVersion: 2, document: body.document ?? null })
+      if (String(url) === 'https://api.yunle.fun/v1/cook/user-data/sync') {
+        expect(request?.method).toBe('POST')
+        const body = JSON.parse(String(request?.body))
+        expect(body).toEqual({ document: expect.objectContaining({ version: 1 }) })
+        return Response.json({ ok: true, protocolVersion: 2, document: body.document })
+      }
+      expect(request?.method).toBe('GET')
+      expect(request?.body).toBeUndefined()
+      return Response.json({ ok: true, protocolVersion: 2, document: null })
     }))
     const page = await openSyncStatus()
     await vi.waitFor(() => expect(page.text()).toBe('synced'))
-    expect(actions).toEqual(['capabilities', 'get', 'sync'])
+    expect(calls).toEqual([
+      'GET https://api.yunle.fun/v1/cook/user-data/capabilities',
+      'GET https://api.yunle.fun/v1/cook/user-data',
+      'POST https://api.yunle.fun/v1/cook/user-data/sync',
+    ])
   })
 
   it.each([
@@ -104,7 +116,7 @@ describe('authenticated user data sync transports', () => {
       calls++
       if (calls === 1)
         return new Response('server error', { status: 500 })
-      const body = JSON.parse(String(request?.body))
+      const body = request?.body ? JSON.parse(String(request.body)) as { document?: unknown } : {}
       return Response.json({
         ok: true,
         protocolVersion: 2,

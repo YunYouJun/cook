@@ -508,7 +508,11 @@ class NativeParityTest {
             connectTimeoutMs: Int,
             readTimeoutMs: Int,
         ): HttpResponsePayload {
-            assertEquals("https://api.yunle.fun/cook-fridge-vision", url)
+            assertEquals(
+                if (method == "GET") "https://api.yunle.fun/v1/cook/ai/fridge-vision/capabilities"
+                else "https://api.yunle.fun/v1/cook/ai/fridge-vision",
+                url,
+            )
             assertEquals("Bearer fixture-token", headers["Authorization"])
             assertEquals(8192, maxResponseBytes)
             this.method = method

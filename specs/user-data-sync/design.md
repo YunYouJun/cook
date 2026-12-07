@@ -6,7 +6,12 @@
 
 Web 由现有 composable 调度。SDK 会话提供 access token 时通过 HTTP 同步，仅有 SDK 会话凭据时沿用 `callFunction`。增加会话代数检查及按账号保存的本地快照，切换立即选择对应记录，旧请求的结果丢弃。请求携带预期会话 UID 的 SHA-256 摘要；服务端只将它与已认证 UID 比较，不用它选取文档。这也阻止 SDK 异步初始化期间切换会话后，将旧文档写入新账号。服务端原子结果与请求期间新增的本机修改再次合并，避免同步中操作丢失。
 
-iOS 的纯文档合并放在 CookCore，和 TS/Node 运行相同人工预期用例。Web、iOS 和 Android 的 HTTP 请求均向 `https://api.yunle.fun/cook-user-data` 发送 JSON POST，仅在 Authorization 头传递 Bearer token。服务端通过已验证的身份确定用户。
+iOS 的纯文档合并放在 CookCore，和 TS/Node 运行相同人工预期用例。Web、iOS 和 Android 均通过标准 REST 接口接入 `https://api.yunle.fun/v1/cook/user-data*`：
+
+- `GET /v1/cook/user-data/capabilities`
+- `GET /v1/cook/user-data`
+- `POST /v1/cook/user-data/sync`（仅提交 `{ document }`）
+  仅在 `Authorization` 头传递 Bearer access token，并在 `X-Cook-Owner-Digest` 头传递已认证 UID 的 SHA-256 摘要。服务端 `yunlefun-cook-api`（`apps/server`）通过已验证的 OIDC 身份确定用户，并暂为已发布旧客户端保留 `POST /cook-user-data` 兼容别名（附 RFC 9745 `Deprecation` / RFC 8594 `Sunset` / `Link` 响应头）。
 
 云函数的合并模块由现有 TS 实现生成；测试检查生成物新鲜度，避免手工维护第二份算法。同一浏览时间的元数据副本按固定字段序列选择确定结果，名称按 UTF-16 排序，不依赖设备语言和区域。
 
@@ -22,6 +27,6 @@ iOS 的纯文档合并放在 CookCore，和 TS/Node 运行相同人工预期用�
 
 维护者已确认会员专享。函数每次从已认证 UID 读取 `user_memberships`，采用 account-api 的规范 UID 文档优先、历史 userId 文档兼容规则，核验毫秒有效期。get/set/sync/capabilities 全部受同一门禁限制；旧版非会员不再允许云端读写，数据不因此删除。会员集合只读，不改写会员或余额。
 
-现有环境 `yunlefun-8g7ybcxc7345c490`（ap-shanghai），`cook-user-data` Active / Nodejs24.11；集合 `cook_user_data` 为 ADMINONLY；函数调用规则要求认证。2026-11-06 已只读回核。管理操作不改变权限或新增集合。
+独立自托管服务 `yunlefun-cook-api`（源码位于 `apps/server`，承接 `https://api.yunle.fun/v1/cook/*` 及过渡期兼容别名），数据持久化至广州 PostgreSQL `yunlefun_cook`（`cook.user_data` 等表）。原上海 CloudBase SCF 目录（`cloudfunctions/*`）保留共享合并/AI 校验产物与离线归档回归。
 
 验证覆盖三端合并用例、事务并发、旧客户端兼容、会话切换中途返回、离线重启、写盘失败和损坏缓存；运行相关 Web/Node 测试、Swift 核心与 App 测试及 iPhone/iPad UI 流程。生产部署及新的 App 分发是独立步骤，不能以本地通过替代线上验收。

@@ -32,8 +32,8 @@ final class FeedbackClientTests: XCTestCase {
         var both = text
         both.bv = "BV1NE411Q7Jj"
         XCTAssertEqual(FeedbackClient.RecipeIssue.available(for: both), [.video, .text, .stuff, .info, .other])
-        let production = URL(string: "https://api.yunle.fun/cook-feedback")!
-        XCTAssertEqual(FeedbackClient.routedEndpoint(production, environment: "test")?.path, "/cook-feedback-test")
+        let production = URL(string: "https://api.yunle.fun/v1/cook/feedback")!
+        XCTAssertEqual(FeedbackClient.routedEndpoint(production, environment: "test")?.path, "/v1/cook/feedback/test")
         XCTAssertEqual(FeedbackClient.routedEndpoint(production, environment: "production"), production)
     }
 

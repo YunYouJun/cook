@@ -111,10 +111,10 @@ class RecipeFeedbackScreenTest {
     @Test
     fun testReportsRequireAnExplanationForOtherIssuesAndDoNotOfferProductionMail() {
         val client = FeedbackClient(
-            rawEndpoint = "https://api.yunle.fun/cook-feedback",
+            rawEndpoint = "https://api.yunle.fun/v1/cook/feedback",
             environment = "test",
             transport = HttpPostTransport { url, _, body ->
-                assertEquals("https://api.yunle.fun/cook-feedback-test", url)
+                assertEquals("https://api.yunle.fun/v1/cook/feedback/test", url)
                 val report = Json.parseToJsonElement(body).jsonObject
                 assertEquals("other", report.getValue("kind").jsonPrimitive.content)
                 assertEquals("", report.getValue("linkIssue").jsonPrimitive.content)

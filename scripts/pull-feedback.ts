@@ -3,8 +3,8 @@ import type { AppFeedbackRow, FeedbackRow, SignalRow } from './lib/feedback'
  * 拉取 cook-feedback 云函数里的用户反馈和筛选信号，汇总给 recipe-data-review skill 使用
  *
  * 需要在 .env 中配置：
- *   COOK_FEEDBACK_URL    cook-feedback 云函数的 HTTP 访问地址
- *   COOK_FEEDBACK_TOKEN  与云函数环境变量 COOK_FEEDBACK_EXPORT_TOKEN 相同
+ *   COOK_FEEDBACK_URL    Cook 反馈接口的 HTTP 访问地址（如 https://api.yunle.fun/v1/cook/feedback）
+ *   COOK_FEEDBACK_TOKEN  与服务端环境变量 COOK_FEEDBACK_EXPORT_TOKEN 相同
  *
  * pnpm feedback:pull
  *   → .cook/feedback/summary.md         给人和 AI 看的汇总

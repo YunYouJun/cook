@@ -387,13 +387,20 @@ class UserDataSyncCredentialTest {
         ): HttpResponsePayload {
             val auth = headers["Authorization"]
             val call = when (url) {
-                UserDataSyncService.ENDPOINT -> {
-                    assertEquals("POST", method)
-                    val fields = Json.parseToJsonElement(requireNotNull(jsonBody)).jsonObject
-                    assertEquals(JsonPrimitive(UserDataSyncService.sha256Hex(account)), fields["ownerDigest"])
+                UserDataSyncService.CAPABILITIES_ENDPOINT -> {
+                    assertEquals("GET", method)
+                    assertEquals(null, jsonBody)
+                    assertEquals(UserDataSyncService.sha256Hex(account), headers["X-Cook-Owner-Digest"])
                     assertTrue(auth in listOf(oldAuthorization, renewedAuthorization, latestAuthorization))
-                    val action = (fields["action"] as JsonPrimitive).content
-                    Request(action, auth, fields["document"]?.let { UserDataDocument.decode(it.toString()) })
+                    Request("capabilities", auth, null)
+                }
+                UserDataSyncService.SYNC_ENDPOINT -> {
+                    assertEquals("POST", method)
+                    assertEquals(UserDataSyncService.sha256Hex(account), headers["X-Cook-Owner-Digest"])
+                    val fields = Json.parseToJsonElement(requireNotNull(jsonBody)).jsonObject
+                    assertEquals(setOf("document"), fields.keys)
+                    assertTrue(auth in listOf(oldAuthorization, renewedAuthorization, latestAuthorization))
+                    Request("sync", auth, fields["document"]?.let { UserDataDocument.decode(it.toString()) })
                 }
                 YunlefunAccountService.TOKEN_URL -> {
                     assertEquals("POST", method)

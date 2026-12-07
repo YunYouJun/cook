@@ -21,7 +21,7 @@ describe('private app feedback transport', () => {
 
     await expect(useRecipeFeedback().sendFeedback(input)).resolves.toEqual(receipt)
     const [url, request] = fetcher.mock.calls[0]!
-    expect(url).toBe(environment === 'test' ? 'https://api.yunle.fun/cook-feedback-test' : 'https://api.yunle.fun/cook-feedback')
+    expect(url).toBe(environment === 'test' ? 'https://api.yunle.fun/v1/cook/feedback/test' : 'https://api.yunle.fun/v1/cook/feedback')
     expect(request?.headers).toEqual({ 'Content-Type': 'application/json' })
     expect(JSON.parse(String(request?.body))).toEqual({
       ...input,
@@ -48,7 +48,7 @@ describe('private app feedback transport', () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ ok: true, receipt })))
     const remote = createFeedbackRemote('device-test-12345', undefined, fetcher)
     await expect(remote.feedback({ category: 'idea', note: 'test feedback', submissionId: 'same-key-123' })).resolves.toEqual(receipt)
-    expect(fetcher).toHaveBeenCalledWith('https://api.yunle.fun/cook-feedback', expect.objectContaining({ credentials: 'omit', redirect: 'error', method: 'POST' }))
+    expect(fetcher).toHaveBeenCalledWith('https://api.yunle.fun/v1/cook/feedback', expect.objectContaining({ credentials: 'omit', redirect: 'error', method: 'POST' }))
     expect(JSON.parse(String(fetcher.mock.calls[0]![1]!.body))).toEqual({ action: 'feedback', platform: 'web', category: 'idea', note: 'test feedback', submissionId: 'same-key-123', deviceId: 'device-test-12345' })
   })
 

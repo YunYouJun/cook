@@ -221,9 +221,10 @@ class P3AndP4ContractsTest {
                     connectTimeoutMs: Int,
                     readTimeoutMs: Int,
                 ): HttpResponsePayload {
-                    assertEquals("https://api.yunle.fun/cook-user-data", url)
+                    assertEquals("https://api.yunle.fun/v1/cook/user-data/sync", url)
                     assertEquals("POST", method)
                     assertEquals("Bearer ${cred.accessToken}", headers["Authorization"])
+                    assertEquals(UserDataSyncService.sha256Hex("user-uid-42"), headers["X-Cook-Owner-Digest"])
                     capturedSyncBody = Json.parseToJsonElement(jsonBody!!).jsonObject
                     return HttpResponsePayload(
                         statusCode = 200,
@@ -246,13 +247,8 @@ class P3AndP4ContractsTest {
             },
         )
         val syncedDoc = syncService.sync(UserDataDocument(), cred)
-        assertEquals(setOf("action", "document", "ownerDigest"), capturedSyncBody?.keys)
-        assertEquals("sync", capturedSyncBody?.get("action")?.jsonPrimitive?.content)
+        assertEquals(setOf("document"), capturedSyncBody?.keys)
         assertEquals(1, syncedDoc.favorites.size)
-        assertEquals(
-            UserDataSyncService.sha256Hex("user-uid-42"),
-            capturedSyncBody?.get("ownerDigest")?.jsonPrimitive?.content,
-        )
 
         // MembershipService 权益解析与确定性 AccountToken
         val membershipService = MembershipService(
@@ -340,7 +336,7 @@ class P3AndP4ContractsTest {
             requestID = "req-001",
             contextRevision = "rev-001",
         )
-        val actions = mutableListOf<JsonObject>()
+        val actions = mutableListOf<Pair<String, JsonObject?>>()
         val ready = """{"ok":true,"serviceVersion":1,"enabled":true,"membership":{"isActive":true,"expireAt":${System.currentTimeMillis() + 60_000}}}"""
         var capabilityBody = ready
         var sameContext = true
@@ -356,13 +352,17 @@ class P3AndP4ContractsTest {
                     connectTimeoutMs: Int,
                     readTimeoutMs: Int,
                 ): HttpResponsePayload {
-                    assertEquals(ManagedStepGuidanceService.DEFAULT_ENDPOINT, url)
-                    val body = Json.parseToJsonElement(requireNotNull(jsonBody)).jsonObject
-                    actions += body
-                    if (body["action"] == JsonPrimitive("capabilities")) {
+                    if (method == "GET") {
+                        assertEquals("${ManagedStepGuidanceService.DEFAULT_ENDPOINT}/capabilities", url)
+                        assertEquals(null, jsonBody)
+                        actions += "capabilities" to null
                         if (switchDuringCheck) sameContext = false
                         return HttpResponsePayload(200, capabilityBody)
                     }
+                    assertEquals("POST", method)
+                    assertEquals(ManagedStepGuidanceService.DEFAULT_ENDPOINT, url)
+                    val body = Json.parseToJsonElement(requireNotNull(jsonBody)).jsonObject
+                    actions += "guidance" to body
                     return HttpResponsePayload(200, """
                         {
                           "ok": true,
@@ -386,10 +386,9 @@ class P3AndP4ContractsTest {
         )
         val validatedResp = managedGuidance.complete(prompt, cred)
         assertEquals("req-001", validatedResp.requestID)
-        val capabilities = JsonObject(mapOf("action" to JsonPrimitive("capabilities")))
-        assertEquals(capabilities, actions.first())
-        val submitted = actions.last()
-        assertEquals(JsonPrimitive("guidance"), submitted["action"])
+        assertEquals("capabilities", actions.first().first)
+        val submitted = requireNotNull(actions.last().second)
+        assertFalse(submitted.containsKey("action"))
         assertEquals(JsonPrimitive(prompt.request.question), submitted["question"])
         assertFalse(submitted.keys.any { it in setOf("recipeText", "text", "userId", "sources") })
 
@@ -398,7 +397,7 @@ class P3AndP4ContractsTest {
             capabilityBody = body
             val failure = runCatching { managedGuidance.complete(prompt, cred) }.exceptionOrNull()
             assertEquals(expected, failure?.javaClass)
-            assertEquals(listOf(capabilities), actions)
+            assertEquals(listOf("capabilities" to null), actions)
         }
         blocked(
             """{"ok":true,"serviceVersion":1,"enabled":false,"membership":{"isActive":false,"expireAt":null}}""",
@@ -416,6 +415,6 @@ class P3AndP4ContractsTest {
             }
         }.exceptionOrNull()
         assertTrue(cancelled is CancellationException)
-        assertEquals(listOf(capabilities), actions)
+        assertEquals(listOf("capabilities" to null), actions)
     }
 }

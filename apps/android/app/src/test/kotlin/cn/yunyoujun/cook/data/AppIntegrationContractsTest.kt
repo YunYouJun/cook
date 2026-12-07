@@ -186,7 +186,7 @@ class AppIntegrationContractsTest {
                     connectTimeoutMs: Int,
                     readTimeoutMs: Int,
                 ): HttpResponsePayload {
-                    if (jsonBody?.contains("\"capabilities\"") == true) {
+                    if (method == "GET" && url.endsWith("/capabilities")) {
                         return HttpResponsePayload(200, """{"ok":true,"protocolVersion":${UserDataDocument.PROTOCOL_VERSION}}""")
                     }
                     return delayedTransport.request(method, url, headers, jsonBody, maxResponseBytes, connectTimeoutMs, readTimeoutMs)
@@ -229,7 +229,7 @@ class AppIntegrationContractsTest {
                     connectTimeoutMs: Int,
                     readTimeoutMs: Int,
                 ): HttpResponsePayload {
-                    if (jsonBody?.contains("\"capabilities\"") == true) {
+                    if (method == "GET" && url.endsWith("/capabilities")) {
                         return HttpResponsePayload(200, """{"ok":true,"protocolVersion":${UserDataDocument.PROTOCOL_VERSION}}""")
                     }
                     throw IllegalStateException("offline")
@@ -806,6 +806,7 @@ class AppIntegrationContractsTest {
             connectTimeoutMs: Int,
             readTimeoutMs: Int,
         ): HttpResponsePayload {
+            if (method == "GET") return HttpResponsePayload(200, """{"ok":true,"protocolVersion":2}""")
             val body = Json.parseToJsonElement(requireNotNull(jsonBody)).jsonObject
             val document = body["document"]
             return if (document == null) HttpResponsePayload(200, """{"ok":true,"protocolVersion":2}""")
@@ -1309,7 +1310,7 @@ class AppIntegrationContractsTest {
                     url == MembershipService.ACCOUNT_ME_URL -> {
                         HttpResponsePayload(200, """{"membership":{"isActive":true,"expireAt":${System.currentTimeMillis() + 86_400_000L}}}""")
                     }
-                    jsonBody?.contains("\"capabilities\"") == true -> {
+                    method == "GET" && url.endsWith("/capabilities") -> {
                         HttpResponsePayload(200, """{"ok":true,"protocolVersion":${UserDataDocument.PROTOCOL_VERSION}}""")
                     }
                     else -> {

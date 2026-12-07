@@ -88,10 +88,10 @@ class AppFeedbackScreenTest {
     @Test
     fun debugFeedbackKeepsDishRequestsInTheTestQueueWithoutOpeningProductionFallbacks() {
         val client = FeedbackClient(
-            rawEndpoint = "https://api.yunle.fun/cook-feedback",
+            rawEndpoint = "https://api.yunle.fun/v1/cook/feedback",
             environment = "test",
             transport = HttpPostTransport { url, _, _ ->
-                assertEquals("https://api.yunle.fun/cook-feedback-test", url)
+                assertEquals("https://api.yunle.fun/v1/cook/feedback/test", url)
                 HttpResponsePayload(503, """{"ok":false}""")
             },
         )

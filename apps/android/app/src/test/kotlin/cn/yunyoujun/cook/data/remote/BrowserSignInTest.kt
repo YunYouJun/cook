@@ -770,13 +770,15 @@ class BrowserSignInTest {
                 entitlementRequests.incrementAndGet()
                 membership(headers["Authorization"])
             }
-            UserDataSyncService.ENDPOINT -> {
+            UserDataSyncService.CAPABILITIES_ENDPOINT -> {
+                assertEquals("GET", method)
+                checkSyncAccess()
+            }
+            UserDataSyncService.SYNC_ENDPOINT -> {
+                assertEquals("POST", method)
                 val fields = Json.parseToJsonElement(requireNotNull(jsonBody)).jsonObject
-                if (fields.getValue("action").jsonPrimitive.content == "capabilities") checkSyncAccess()
-                else {
-                    val accepted = sync(UserDataDocument.decode(fields.getValue("document").toString()))
-                    HttpResponsePayload(200, """{"ok":true,"protocolVersion":2,"document":${UserDataDocument.wireJson.encodeToString(accepted)}}""")
-                }
+                val accepted = sync(UserDataDocument.decode(fields.getValue("document").toString()))
+                HttpResponsePayload(200, """{"ok":true,"protocolVersion":2,"document":${UserDataDocument.wireJson.encodeToString(accepted)}}""")
             }
             YunlefunAccountService.REVOKE_URL -> HttpResponsePayload(200, "{}")
             else -> error("Unexpected endpoint $url")

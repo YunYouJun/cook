@@ -15,7 +15,7 @@ describe('feedback context and environment routing', () => {
     const context = feedbackContext('recipe-detail', { origin: 'http://localhost:3000', pathname: '/tabs/library' }, 'abc123', 'def456')
     const remote = createFeedbackRemote('anonymous-test-device', { environment: 'test', version: '2.0.0', context }, fetcher)
     await remote.report({ recipeId: 708, recipeName: '土豆炖排骨', kind: 'text', linkIssue: 'loading', note: '一直转圈', sourceLink: 'https://example.com/recipe' })
-    expect(fetcher.mock.calls[0]![0]).toBe('https://api.yunle.fun/cook-feedback-test')
+    expect(fetcher.mock.calls[0]![0]).toBe('https://api.yunle.fun/v1/cook/feedback/test')
     expect(JSON.parse(String(fetcher.mock.calls[0]![1]!.body))).toMatchObject({ recipeId: 708, linkIssue: 'loading', note: '一直转圈', context, environment: 'test', version: '2.0.0' })
   })
 })

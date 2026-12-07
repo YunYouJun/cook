@@ -294,8 +294,9 @@ final class FeedbackClient {
     /// Debug builds cannot write to the production endpoint, even if its URL was bundled.
     nonisolated static func routedEndpoint(_ endpoint: URL?, environment: String) -> URL? {
         guard let endpoint else { return nil }
-        if environment == "test", endpoint.host == "api.yunle.fun", endpoint.path == "/cook-feedback" {
-            return URL(string: "https://api.yunle.fun/cook-feedback-test")
+        if environment == "test", endpoint.host == "api.yunle.fun",
+           endpoint.path == "/v1/cook/feedback" || endpoint.path == "/cook-feedback" {
+            return URL(string: "https://api.yunle.fun/v1/cook/feedback/test")
         }
         return endpoint
     }

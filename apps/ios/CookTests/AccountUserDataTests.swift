@@ -594,20 +594,31 @@ final class AccountUserDataTests: XCTestCase {
 
     func testTransportUsesFixedEndpointAndHeaderOnlyCredentials() async throws {
         let credential = auth("a")
+        let expectedDigest = "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+        let checkService = UserDataSyncService { request in
+            XCTAssertEqual(request.url?.absoluteString, "https://api.yunle.fun/v1/cook/user-data/capabilities")
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertNil(request.httpBody)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer public-test-token")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Cook-Owner-Digest"), expectedDigest)
+            let response = Data("{\"ok\":true,\"protocolVersion\":2}".utf8)
+            return (response, HTTPURLResponse(url: UserDataSyncService.capabilitiesEndpoint, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        try await checkService.checkAccess(credential: credential)
+
         let service = UserDataSyncService { request in
-            XCTAssertEqual(request.url?.absoluteString, "https://api.yunle.fun/cook-user-data")
+            XCTAssertEqual(request.url?.absoluteString, "https://api.yunle.fun/v1/cook/user-data/sync")
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer public-test-token")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Cook-Owner-Digest"), expectedDigest)
             let body = try XCTUnwrap(request.httpBody)
             let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
-            XCTAssertEqual(Set(fields.keys), ["action", "document", "ownerDigest"])
-            XCTAssertEqual(fields["action"] as? String, "sync")
-            XCTAssertEqual(fields["ownerDigest"] as? String, "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb")
+            XCTAssertEqual(Set(fields.keys), ["document"])
             XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("public-test-token"))
             let document = try JSONEncoder().encode(UserDataDocument())
             let response = Data("{\"ok\":true,\"protocolVersion\":2,\"document\":\(String(decoding: document, as: UTF8.self))}".utf8)
-            return (response, HTTPURLResponse(url: UserDataSyncService.endpoint, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            return (response, HTTPURLResponse(url: UserDataSyncService.syncEndpoint, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
         let result = try await service.sync(UserDataDocument(), credential: credential)
         XCTAssertEqual(result, UserDataDocument())

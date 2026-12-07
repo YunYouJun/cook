@@ -727,7 +727,11 @@ class FridgeVisionDialogTest {
                 val expiry = if (active) "4070908800000" else "null"
                 return HttpResponsePayload(200, """{"membership":{"isActive":$active,"expireAt":$expiry}}""")
             }
-            assertEquals("https://api.yunle.fun/cook-fridge-vision", url)
+            assertEquals(
+                if (method == "GET") "https://api.yunle.fun/v1/cook/ai/fridge-vision/capabilities"
+                else "https://api.yunle.fun/v1/cook/ai/fridge-vision",
+                url,
+            )
             assertEquals(
                 if (refreshes.get() == 0) "Bearer fixture-token" else "Bearer refreshed-token",
                 headers["Authorization"],

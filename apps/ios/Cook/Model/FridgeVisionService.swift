@@ -108,7 +108,7 @@ struct FridgeVisionCandidate: Identifiable, Equatable {
 
 struct FridgeVisionService: Sendable {
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
-    static let productionURL = URL(string: "https://api.yunle.fun/cook-fridge-vision")!
+    static let productionURL = URL(string: "https://api.yunle.fun/v1/cook/ai/fridge-vision")!
     private static let maxResponseBytes = 8192
     static var configuredEndpoint: URL? {
         guard CookFeatures.hasAnyOnlineAICapability,
@@ -154,7 +154,7 @@ struct FridgeVisionService: Sendable {
     }
 
     func memberProvider(authorization: CookAIAuthorization) async throws -> FridgeVisionProvider? {
-        let data = try await send(request(method: "GET", timeout: 15, authorization: authorization))
+        let data = try await send(request(method: "GET", targetURL: endpoint.appendingPathComponent("capabilities"), timeout: 15, authorization: authorization))
         guard let wire = try? JSONDecoder().decode(MembershipResponse.self, from: data), wire.ok, wire.schemaVersion == 1
         else { throw FridgeVisionError.invalidResponse }
         return wire.member ? wire.provider : nil
@@ -167,7 +167,7 @@ struct FridgeVisionService: Sendable {
     func recognize(_ photo: FridgeVisionPhoto, provider: FridgeVisionProvider, authorization: CookAIAuthorization) async throws -> [String] {
         guard (1...FridgeVisionPhoto.maxJPEGBytes).contains(photo.jpeg.count) else { throw FridgeVisionError.unreadablePhoto }
 
-        var request = try request(method: "POST", timeout: 40, authorization: authorization)
+        var request = try request(method: "POST", targetURL: endpoint, timeout: 40, authorization: authorization)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
@@ -180,9 +180,9 @@ struct FridgeVisionService: Sendable {
         return wire.ingredients
     }
 
-    private func request(method: String, timeout: TimeInterval, authorization: CookAIAuthorization) throws -> URLRequest {
+    private func request(method: String, targetURL: URL, timeout: TimeInterval, authorization: CookAIAuthorization) throws -> URLRequest {
         guard endpoint == Self.productionURL else { throw FridgeVisionError.unavailable }
-        var request = URLRequest(url: endpoint)
+        var request = URLRequest(url: targetURL)
         request.httpMethod = method
         request.timeoutInterval = timeout
         request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -205,7 +205,7 @@ struct FridgeVisionService: Sendable {
         do {
             let (data, response) = try await transport(request)
             try Task.checkCancellation()
-            guard response.url == endpoint, data.count <= Self.maxResponseBytes else { throw FridgeVisionError.invalidResponse }
+            guard response.url == request.url, data.count <= Self.maxResponseBytes else { throw FridgeVisionError.invalidResponse }
             switch response.statusCode {
             case 200: return data
             case 400, 413: throw FridgeVisionError.unreadablePhoto

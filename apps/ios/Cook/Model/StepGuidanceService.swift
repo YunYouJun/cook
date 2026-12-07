@@ -186,7 +186,7 @@ struct ManagedStepGuidanceService: ManagedStepGuidanceServing {
     }
 
     func capabilities(authorization: CookAIAuthorization) async throws -> ManagedStepGuidanceCapability {
-        let body = try await request(["action": "capabilities"], authorization: authorization)
+        let body = try await request(method: "GET", suffix: "capabilities", fields: nil, authorization: authorization)
         guard let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
               Set(object.keys) == ["ok", "serviceVersion", "enabled", "membership"],
               let membership = object["membership"] as? [String: Any],
@@ -217,7 +217,6 @@ struct ManagedStepGuidanceService: ManagedStepGuidanceServing {
 
     func complete(_ prompt: StepGuidancePrompt, authorization: CookAIAuthorization) async throws -> StepGuidanceResponse {
         var fields: [String: Any] = [
-            "action": "guidance",
             "schemaVersion": prompt.request.schemaVersion,
             "policyVersion": prompt.request.policyVersion,
             "dataVersion": prompt.request.dataVersion,
@@ -230,7 +229,7 @@ struct ManagedStepGuidanceService: ManagedStepGuidanceServing {
             "contextRevision": prompt.request.contextRevision,
         ]
         if let question = prompt.request.question { fields["question"] = question }
-        let body = try await request(fields, authorization: authorization)
+        let body = try await request(method: "POST", suffix: nil, fields: fields, authorization: authorization)
         guard let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
               Set(object.keys) == ["ok", "guidance"], object["ok"] as? Bool == true,
               let guidance = object["guidance"] as? [String: Any],
@@ -254,28 +253,31 @@ struct ManagedStepGuidanceService: ManagedStepGuidanceServing {
         }
     }
 
-    private func request(_ fields: [String: Any], authorization: CookAIAuthorization) async throws -> Data {
+    private func request(method: String, suffix: String?, fields: [String: Any]?, authorization: CookAIAuthorization) async throws -> Data {
         try Task.checkCancellation()
         guard let endpoint else { throw StepGuidanceError.notDeployed }
+        let targetURL = suffix.map { endpoint.appendingPathComponent($0) } ?? endpoint
         guard authorization.isValidForTransmission else {
             switch authorization {
             case .yunlefunBearer: throw StepGuidanceError.loginRequired
             case .appleJWS: throw StepGuidanceError.membershipRequired
             }
         }
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
+        var request = URLRequest(url: targetURL)
+        request.httpMethod = method
         request.timeoutInterval = 35
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue(authorization.headerValue, forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-        request.httpBody = try JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)
+        if let fields {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)
+        }
         do {
             let (body, response) = try await transport(request)
             try Task.checkCancellation()
-            guard let http = response as? HTTPURLResponse, http.url == endpoint, body.count <= 65_536 else {
+            guard let http = response as? HTTPURLResponse, http.url == targetURL, body.count <= 65_536 else {
                 throw StepGuidanceError.invalidResponse
             }
             let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
@@ -308,7 +310,7 @@ struct ManagedStepGuidanceService: ManagedStepGuidanceServing {
         guard url.scheme?.lowercased() == "https", url.port == nil || url.port == 443,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
               url.host?.lowercased() == "api.yunle.fun",
-              url.path == "/cook-ai-guidance" else { return nil }
+              url.path == "/v1/cook/ai/guidance" else { return nil }
         return url
     }
 

@@ -25,7 +25,9 @@ protocol UserDataSyncServing {
 /// Authenticated Cook API for cross-device user data.
 struct UserDataSyncService: UserDataSyncServing {
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
-    nonisolated static let endpoint = URL(string: "https://api.yunle.fun/cook-user-data")!
+    nonisolated static let endpoint = URL(string: "https://api.yunle.fun/v1/cook/user-data")!
+    nonisolated static let capabilitiesEndpoint = endpoint.appendingPathComponent("capabilities")
+    nonisolated static let syncEndpoint = endpoint.appendingPathComponent("sync")
     private let transport: Transport
 
     init(transport: Transport? = nil) {
@@ -37,35 +39,37 @@ struct UserDataSyncService: UserDataSyncServing {
     }
 
     func checkAccess(credential: YunlefunCredential) async throws {
-        _ = try await request(["action": "capabilities"], credential: credential)
+        _ = try await request(method: "GET", url: Self.capabilitiesEndpoint, jsonFields: nil, credential: credential)
     }
 
     func sync(_ document: UserDataDocument, credential: YunlefunCredential) async throws -> UserDataDocument {
         try document.validate()
         let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(document))
-        let body = try await request(["action": "sync", "document": object], credential: credential)
+        let body = try await request(method: "POST", url: Self.syncEndpoint, jsonFields: ["document": object], credential: credential)
         guard let value = body["document"] else { throw UserDataSyncFailure.invalidResponse }
         do { return try UserDataDocument.decode(JSONSerialization.data(withJSONObject: value)) }
         catch { throw UserDataSyncFailure.invalidResponse }
     }
 
-    private func request(_ fields: [String: Any], credential: YunlefunCredential) async throws -> [String: Any] {
+    private func request(method: String, url: URL, jsonFields: [String: Any]?, credential: YunlefunCredential) async throws -> [String: Any] {
         try Task.checkCancellation()
         guard credential.expiresAt > Date(), !credential.subject.isEmpty, !credential.accessToken.isEmpty,
               credential.accessToken.utf8.count <= 16_384,
               credential.accessToken.unicodeScalars.allSatisfy({ (33...126).contains($0.value) }) else { throw UserDataSyncFailure.loginRequired }
-        var request = URLRequest(url: Self.endpoint)
-        request.httpMethod = "POST"
+        var request = URLRequest(url: url)
+        request.httpMethod = method
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         request.setValue("Bearer \(credential.accessToken)", forHTTPHeaderField: "Authorization")
-        var bodyFields = fields
-        bodyFields["ownerDigest"] = SHA256.hash(data: Data(credential.subject.utf8)).map { String(format: "%02x", $0) }.joined()
-        request.httpBody = try JSONSerialization.data(withJSONObject: bodyFields)
+        let ownerDigest = SHA256.hash(data: Data(credential.subject.utf8)).map { String(format: "%02x", $0) }.joined()
+        request.setValue(ownerDigest, forHTTPHeaderField: "X-Cook-Owner-Digest")
+        if let jsonFields {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: jsonFields)
+        }
         let (data, response) = try await transport(request)
         try Task.checkCancellation()
-        guard let http = response as? HTTPURLResponse, http.url == Self.endpoint, data.count <= 300 * 1024,
+        guard let http = response as? HTTPURLResponse, http.url == url, data.count <= 300 * 1024,
               !(300..<400).contains(http.statusCode) else { throw UserDataSyncFailure.invalidResponse }
         if http.statusCode == 408 || http.statusCode == 429 || (500..<600).contains(http.statusCode) {
             throw UserDataSyncFailure.unavailable

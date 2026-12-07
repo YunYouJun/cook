@@ -99,7 +99,7 @@ class FridgeVisionService(private val transport: HttpTransport = IsolatedHttpPos
         val result = try {
             transport.request(
                 method = method,
-                url = ENDPOINT,
+                url = if (method == "GET") "$ENDPOINT/capabilities" else ENDPOINT,
                 headers = mapOf("Authorization" to "Bearer ${credential.accessToken}"),
                 jsonBody = body,
                 maxResponseBytes = 8192,
@@ -149,7 +149,7 @@ class FridgeVisionService(private val transport: HttpTransport = IsolatedHttpPos
     )
 
     companion object {
-        private const val ENDPOINT = "https://api.yunle.fun/cook-fridge-vision"
+        private const val ENDPOINT = "https://api.yunle.fun/v1/cook/ai/fridge-vision"
         private const val MAX_JPEG_BYTES = 70 * 1024
         internal const val MAX_NAME_CODE_POINTS = 30
         private val NAME_CHARACTERS = Regex("[\\p{L}\\p{N} ·()（）-]+")

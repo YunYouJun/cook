@@ -8,10 +8,10 @@ private actor ManagedAITransportStub {
     let status: Int
     let body: Data
     let failure: URLError.Code?
-    let responseURL: URL
+    let responseURL: URL?
 
     init(status: Int = 200, body: Data = Data(), failure: URLError.Code? = nil,
-         responseURL: URL = URL(string: "https://api.yunle.fun/cook-ai-intent")!) {
+         responseURL: URL? = nil) {
         self.status = status
         self.body = body
         self.failure = failure
@@ -21,13 +21,13 @@ private actor ManagedAITransportStub {
     func send(_ request: URLRequest) throws -> (Data, URLResponse) {
         requests.append(request)
         if let failure { throw URLError(failure) }
-        return (body, HTTPURLResponse(url: responseURL, statusCode: status, httpVersion: nil, headerFields: nil)!)
+        return (body, HTTPURLResponse(url: responseURL ?? request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
     }
 }
 
 @MainActor
 final class ManagedCookAIServiceTests: XCTestCase {
-    private let endpoint = URL(string: "https://api.yunle.fun/cook-ai-intent")!
+    private let endpoint = URL(string: "https://api.yunle.fun/v1/cook/ai/intent")!
     private let goals: [DietaryGoal] = [.lessAddedSugar, .balancedPairing]
     private let accessToken = "test-yunlefun-bearer-not-a-live-token"
 
@@ -86,17 +86,12 @@ final class ManagedCookAIServiceTests: XCTestCase {
         let requests = await transport.requests
         let request = try XCTUnwrap(requests.first)
         XCTAssertEqual(requests.count, 1)
-        XCTAssertEqual(request.url, endpoint)
-        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.url, endpoint.appendingPathComponent("capabilities"))
+        XCTAssertEqual(request.httpMethod, "GET")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer \(accessToken)")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Cache-Control"), "no-store")
         XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
-        let body = try XCTUnwrap(request.httpBody)
-        XCTAssertEqual(try JSONSerialization.jsonObject(with: body) as? [String: String], ["action": "capabilities"])
-        let text = String(decoding: body, as: UTF8.self)
-        for privateValue in [accessToken, "test-refresh-not-for-ai-service", "test-account-subject", "test-device-id"] {
-            XCTAssertFalse(text.contains(privateValue))
-        }
+        XCTAssertNil(request.httpBody)
     }
 
     func testInactiveAndDisabledCapabilitiesRemainDistinctFromUsableService() async throws {
@@ -129,8 +124,9 @@ final class ManagedCookAIServiceTests: XCTestCase {
     func testOnlyTrustedHTTPSBusinessEndpointsCanBeConfigured() async throws {
         let transport = ManagedAITransportStub()
         for raw in ["http://api.yunle.fun/cook-ai", "https://other.example/cook-ai", "https://api.yunle.fun.evil.example/cook-ai",
-                    "https://user:password@api.yunle.fun/cook-ai", "https://api.yunle.fun/cook-ai-intent?token=x",
-                    "https://api.yunle.fun/cook-ai-intent#fragment", "https://api.yunle.fun",
+                    "https://user:password@api.yunle.fun/cook-ai", "https://api.yunle.fun/v1/cook/ai/intent?token=x",
+                    "https://api.yunle.fun/v1/cook/ai/intent#fragment", "https://api.yunle.fun",
+                    "https://api.yunle.fun/cook-ai-intent",
                     "https://yunlefun-8g7ybcxc7345c490.api.tcloudbasegateway.com/v1/functions/cook-ai-intent"] {
             let invalid = service(transport, endpoint: try XCTUnwrap(URL(string: raw)))
             XCTAssertFalse(invalid.isConfigured, raw)
@@ -168,8 +164,7 @@ final class ManagedCookAIServiceTests: XCTestCase {
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer \(accessToken)")
         let body = try XCTUnwrap(request.httpBody)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
-        XCTAssertEqual(Set(json.keys), ["action", "schemaVersion", "policyVersion", "dataVersion", "text"])
-        XCTAssertEqual(json["action"] as? String, "parse")
+        XCTAssertEqual(Set(json.keys), ["schemaVersion", "policyVersion", "dataVersion", "text"])
         XCTAssertEqual(json["text"] as? String, "鸡蛋")
         XCTAssertEqual(json["dataVersion"] as? String, data.meta.dataVersion)
         XCTAssertEqual(json["schemaVersion"] as? Int, SearchIntent.currentSchemaVersion)

@@ -532,7 +532,7 @@ sealed class UserDataSyncException(message: String) : Exception(message) {
 }
 
 /**
- * CloudBase 跨端用户数据同步服务 (`cook-user-data` v2 协议)。
+ * 云食册跨端用户数据同步服务 (`/v1/cook/user-data*` REST 协议)。
  * 对齐 iOS `UserDataSyncService.swift`。
  */
 class UserDataSyncService(
@@ -541,12 +541,9 @@ class UserDataSyncService(
 ) {
     suspend fun checkAccess(credential: YunlefunCredential) {
         sendSyncRequest(
-            bodyJson = JsonObject(
-                mapOf(
-                    "action" to JsonPrimitive("capabilities"),
-                    "ownerDigest" to JsonPrimitive(sha256Hex(credential.subject)),
-                ),
-            ).toString(),
+            method = "GET",
+            url = "$endpoint/capabilities",
+            bodyJson = null,
             credential = credential,
         )
     }
@@ -554,14 +551,13 @@ class UserDataSyncService(
     suspend fun sync(document: UserDataDocument, credential: YunlefunCredential): UserDataDocument {
         document.validate()
         val docElement = Json.parseToJsonElement(UserDataDocument.wireJson.encodeToString(document))
-        val bodyObj = JsonObject(
-            mapOf(
-                "action" to JsonPrimitive("sync"),
-                "document" to docElement,
-                "ownerDigest" to JsonPrimitive(sha256Hex(credential.subject)),
-            ),
+        val bodyObj = JsonObject(mapOf("document" to docElement))
+        val responseObj = sendSyncRequest(
+            method = "POST",
+            url = "$endpoint/sync",
+            bodyJson = bodyObj.toString(),
+            credential = credential,
         )
-        val responseObj = sendSyncRequest(bodyObj.toString(), credential)
         val remoteDocElement = responseObj["document"] ?: throw UserDataSyncException.InvalidResponse()
         return try {
             UserDataDocument.decode(remoteDocElement.toString())
@@ -570,15 +566,23 @@ class UserDataSyncService(
         }
     }
 
-    private suspend fun sendSyncRequest(bodyJson: String, credential: YunlefunCredential): JsonObject {
+    private suspend fun sendSyncRequest(
+        method: String,
+        url: String,
+        bodyJson: String?,
+        credential: YunlefunCredential,
+    ): JsonObject {
         if (!credential.isValid()) {
             throw UserDataSyncException.LoginRequired()
         }
         val response = try {
             transport.request(
-                method = "POST",
-                url = endpoint,
-                headers = mapOf("Authorization" to "Bearer ${credential.accessToken}"),
+                method = method,
+                url = url,
+                headers = mapOf(
+                    "Authorization" to "Bearer ${credential.accessToken}",
+                    "X-Cook-Owner-Digest" to sha256Hex(credential.subject),
+                ),
                 jsonBody = bodyJson,
                 maxResponseBytes = 300 * 1024,
             )
@@ -619,7 +623,9 @@ class UserDataSyncService(
     }
 
     companion object {
-        const val ENDPOINT = "https://api.yunle.fun/cook-user-data"
+        const val ENDPOINT = "https://api.yunle.fun/v1/cook/user-data"
+        const val CAPABILITIES_ENDPOINT = "$ENDPOINT/capabilities"
+        const val SYNC_ENDPOINT = "$ENDPOINT/sync"
 
         fun sha256Hex(input: String): String =
             MessageDigest.getInstance("SHA-256")
@@ -717,7 +723,7 @@ data class ManagedCookAICapability(
 )
 
 /**
- * 会员托管版 AI 智能找菜 (`https://api.yunle.fun/cook-ai-intent`)。
+ * 会员托管版 AI 智能找菜 (`https://api.yunle.fun/v1/cook/ai/intent`)。
  * 对齐 iOS `ManagedCookAIService.swift`。
  */
 class ManagedCookAIService(
@@ -728,10 +734,7 @@ class ManagedCookAIService(
     val isConfigured: Boolean get() = endpoint != null
 
     suspend fun capabilities(credential: YunlefunCredential): ManagedCookAICapability {
-        val body = sendRequest(
-            JsonObject(mapOf("action" to JsonPrimitive("capabilities"))).toString(),
-            credential = credential,
-        )
+        val body = sendRequest("GET", "/capabilities", null, credential = credential)
         val obj = runCatching { Json.parseToJsonElement(body).jsonObject }
             .getOrElse { throw ManagedCookAIException.InvalidResponse() }
         if (!ALLOWED_CAPABILITY_KEYS.containsAll(obj.keys)) {
@@ -777,14 +780,13 @@ class ManagedCookAIService(
         }
         val reqBody = JsonObject(
             mapOf(
-                "action" to JsonPrimitive("parse"),
                 "schemaVersion" to JsonPrimitive(SearchIntent.CURRENT_SCHEMA_VERSION),
                 "policyVersion" to JsonPrimitive(SearchIntent.CURRENT_POLICY_VERSION),
                 "dataVersion" to JsonPrimitive(data.meta.dataVersion),
                 "text" to JsonPrimitive(text),
             ),
         ).toString()
-        val body = sendRequest(reqBody, credential = credential)
+        val body = sendRequest("POST", "", reqBody, credential = credential)
         val obj = runCatching { Json.parseToJsonElement(body).jsonObject }
             .getOrElse { throw ManagedCookAIException.InvalidResponse() }
         if (obj.keys != setOf("ok", "intent")) {
@@ -800,14 +802,20 @@ class ManagedCookAIService(
         }
     }
 
-    private suspend fun sendRequest(jsonBody: String, credential: YunlefunCredential): String {
-        val url = endpoint ?: throw ManagedCookAIException.Unconfigured()
+    private suspend fun sendRequest(
+        method: String,
+        suffix: String,
+        jsonBody: String?,
+        credential: YunlefunCredential,
+    ): String {
+        val baseUrl = endpoint ?: throw ManagedCookAIException.Unconfigured()
+        val url = if (suffix.isEmpty()) baseUrl else "$baseUrl$suffix"
         if (!credential.isValid()) {
             throw ManagedCookAIException.LoginRequired()
         }
         val response = try {
             transport.request(
-                method = "POST",
+                method = method,
                 url = url,
                 headers = mapOf("Authorization" to "Bearer ${credential.accessToken}"),
                 jsonBody = jsonBody,
@@ -836,14 +844,14 @@ class ManagedCookAIService(
     }
 
     companion object {
-        const val DEFAULT_ENDPOINT = "https://api.yunle.fun/cook-ai-intent"
+        const val DEFAULT_ENDPOINT = "https://api.yunle.fun/v1/cook/ai/intent"
         private val ALLOWED_CAPABILITY_KEYS = setOf("ok", "serviceVersion", "enabled", "membership", "code")
 
         fun approvedEndpoint(rawUrl: String): String? {
             val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return null
             if (uri.scheme?.lowercase() != "https" || (uri.port != -1 && uri.port != 443) ||
                 uri.userInfo != null || uri.query != null || uri.fragment != null ||
-                uri.host?.lowercase() != "api.yunle.fun" || uri.path != "/cook-ai-intent"
+                uri.host?.lowercase() != "api.yunle.fun" || uri.path != "/v1/cook/ai/intent"
             ) {
                 return null
             }
@@ -870,7 +878,7 @@ class ManagedCookAIService(
 }
 
 /**
- * 会员托管版分步指导服务 (`https://api.yunle.fun/cook-ai-guidance`)。
+ * 会员托管版分步指导服务 (`https://api.yunle.fun/v1/cook/ai/guidance`)。
  * 对齐 iOS `ManagedStepGuidanceService.swift`。
  */
 class ManagedStepGuidanceService(
@@ -890,7 +898,6 @@ class ManagedStepGuidanceService(
         coroutineContext.ensureActive()
         assertCurrent()
         val fields = LinkedHashMap<String, JsonPrimitive>().apply {
-            put("action", JsonPrimitive("guidance"))
             put("schemaVersion", JsonPrimitive(prompt.request.schemaVersion))
             put("policyVersion", JsonPrimitive(prompt.request.policyVersion))
             put("dataVersion", JsonPrimitive(prompt.request.dataVersion))
@@ -903,7 +910,7 @@ class ManagedStepGuidanceService(
             put("contextRevision", JsonPrimitive(prompt.request.contextRevision))
             prompt.request.question?.let { put("question", JsonPrimitive(it)) }
         }
-        val obj = request(JsonObject(fields), credential)
+        val obj = request("POST", "", JsonObject(fields).toString(), credential)
         if (obj.keys != setOf("ok", "guidance")) throw StepGuidanceException.InvalidResponse()
         val guidanceObj = obj["guidance"] as? JsonObject ?: throw StepGuidanceException.InvalidResponse()
         if (guidanceObj.keys != EXPECTED_GUIDANCE_KEYS) throw StepGuidanceException.InvalidResponse()
@@ -914,7 +921,7 @@ class ManagedStepGuidanceService(
     }
 
     internal suspend fun checkAccess(credential: YunlefunCredential): Long {
-        val obj = request(JsonObject(mapOf("action" to JsonPrimitive("capabilities"))), credential)
+        val obj = request("GET", "/capabilities", null, credential)
         val membership = obj["membership"] as? JsonObject ?: throw StepGuidanceException.InvalidResponse()
         if (obj.keys != setOf("ok", "serviceVersion", "enabled", "membership") ||
             obj["serviceVersion"] != JsonPrimitive(1) || membership.keys != setOf("isActive", "expireAt")
@@ -940,15 +947,16 @@ class ManagedStepGuidanceService(
         return expireAt
     }
 
-    private suspend fun request(body: JsonObject, credential: YunlefunCredential): JsonObject {
-        val url = endpoint ?: throw StepGuidanceException.NotDeployed()
+    private suspend fun request(method: String, suffix: String, body: String?, credential: YunlefunCredential): JsonObject {
+        val baseUrl = endpoint ?: throw StepGuidanceException.NotDeployed()
+        val url = if (suffix.isEmpty()) baseUrl else "$baseUrl$suffix"
         if (!credential.isValid()) throw StepGuidanceException.LoginRequired()
         val response = try {
             transport.request(
-                method = "POST",
+                method = method,
                 url = url,
                 headers = mapOf("Authorization" to "Bearer ${credential.accessToken}"),
-                jsonBody = body.toString(),
+                jsonBody = body,
                 maxResponseBytes = 65_536,
                 readTimeoutMs = 35_000,
             )
@@ -972,7 +980,7 @@ class ManagedStepGuidanceService(
     }
 
     companion object {
-        const val DEFAULT_ENDPOINT = "https://api.yunle.fun/cook-ai-guidance"
+        const val DEFAULT_ENDPOINT = "https://api.yunle.fun/v1/cook/ai/guidance"
         private val EXPECTED_GUIDANCE_KEYS = setOf(
             "schemaVersion", "policyVersion", "dataVersion", "sourceFingerprint",
             "recipeID", "stepID", "requestID", "contextRevision",
@@ -983,7 +991,7 @@ class ManagedStepGuidanceService(
             val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return null
             if (uri.scheme?.lowercase() != "https" || (uri.port != -1 && uri.port != 443) ||
                 uri.userInfo != null || uri.query != null || uri.fragment != null ||
-                uri.host?.lowercase() != "api.yunle.fun" || uri.path != "/cook-ai-guidance"
+                uri.host?.lowercase() != "api.yunle.fun" || uri.path != "/v1/cook/ai/guidance"
             ) {
                 return null
             }

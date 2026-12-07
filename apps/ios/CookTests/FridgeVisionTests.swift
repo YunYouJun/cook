@@ -88,7 +88,7 @@ final class FridgeVisionTests: XCTestCase {
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer access")
             XCTAssertEqual(request.cachePolicy, .reloadIgnoringLocalCacheData)
             let reply = Data(#"{"ok":true,"schemaVersion":1,"provider":"cloudbase","member":true}"#.utf8)
-            return (reply, HTTPURLResponse(url: endpoint, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            return (reply, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
         let provider = try await service.memberProvider(credential: FridgeVisionAccountFixture.credential)
         XCTAssertEqual(provider, .cloudBase)
@@ -102,7 +102,7 @@ final class FridgeVisionTests: XCTestCase {
             XCTAssertNil(request.httpBody)
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer access")
             let reply = Data(#"{"ok":true,"schemaVersion":1,"provider":"deepseek","member":false}"#.utf8)
-            return (reply, HTTPURLResponse(url: endpoint, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            return (reply, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
         let provider = try await service.memberProvider(credential: FridgeVisionAccountFixture.credential)
         XCTAssertNil(provider)
@@ -119,7 +119,7 @@ final class FridgeVisionTests: XCTestCase {
             XCTAssertNil(request.httpBody)
             let status = token == "Bearer access" ? 401 : 200
             let data = Data(#"{"ok":true,"schemaVersion":1,"provider":"deepseek","member":true}"#.utf8)
-            return (data, HTTPURLResponse(url: endpoint, statusCode: status, httpVersion: nil, headerFields: nil)!)
+            return (data, HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!)
         }
 
         let provider = try await service.memberProvider(using: accounts)
@@ -137,7 +137,7 @@ final class FridgeVisionTests: XCTestCase {
         let service = FridgeVisionService(endpoint: endpoint) { request in
             _ = await requests.record(request)
             if request.httpMethod == "GET" { XCTAssertNil(request.httpBody) }
-            return (Data(), HTTPURLResponse(url: endpoint, statusCode: 401, httpVersion: nil, headerFields: nil)!)
+            return (Data(), HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!)
         }
         let credential = try await accounts.credentialForRequest()
 

@@ -324,9 +324,9 @@ final class CookProStoreTests: XCTestCase {
     }
 
     func testAllThreeManagedAIServicesSendAppleJWSHeader() async throws {
-        let intentEndpoint = URL(string: "https://api.yunle.fun/cook-ai-intent")!
+        let intentEndpoint = URL(string: "https://api.yunle.fun/v1/cook/ai/intent")!
         let visionEndpoint = FridgeVisionService.productionURL
-        let guidanceEndpoint = URL(string: "https://api.yunle.fun/cook-ai-guidance")!
+        let guidanceEndpoint = URL(string: "https://api.yunle.fun/v1/cook/ai/guidance")!
         let expiryMs = Date().addingTimeInterval(3_600).timeIntervalSince1970 * 1_000
         let cookData = try RecipeStore.loadBundled(inMemory: true).data
         let expectedHeader = "AppleJWS \(validSampleJWS)"
@@ -336,9 +336,7 @@ final class CookProStoreTests: XCTestCase {
         let managedAI = ManagedCookAIService(endpoint: intentEndpoint) { request in
             intentHeaders.append(request.value(forHTTPHeaderField: "Authorization") ?? "")
             let bodyObject: [String: Any]
-            if let httpBody = request.httpBody,
-               let parsed = try? JSONSerialization.jsonObject(with: httpBody) as? [String: Any],
-               parsed["action"] as? String == "capabilities" {
+            if request.httpMethod == "GET" {
                 bodyObject = [
                     "ok": true,
                     "serviceVersion": 1,
@@ -368,7 +366,7 @@ final class CookProStoreTests: XCTestCase {
                 ]
             }
             let data = try JSONSerialization.data(withJSONObject: bodyObject)
-            return (data, HTTPURLResponse(url: intentEndpoint, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
         let intentCaps = try await managedAI.capabilities(authorization: .appleJWS(validSampleJWS))
         XCTAssertTrue(intentCaps.enabled)
@@ -400,7 +398,7 @@ final class CookProStoreTests: XCTestCase {
                     "ingredients": ["番茄", "鸡蛋"],
                 ])
             }
-            return (data, HTTPURLResponse(url: visionEndpoint, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 16))
         let jpegData = renderer.jpegData(withCompressionQuality: 0.8) { ctx in
@@ -439,9 +437,7 @@ final class CookProStoreTests: XCTestCase {
         let guidanceService = ManagedStepGuidanceService(endpoint: guidanceEndpoint) { request in
             guidanceHeaders.append(request.value(forHTTPHeaderField: "Authorization") ?? "")
             let bodyObject: [String: Any]
-            if let httpBody = request.httpBody,
-               let parsed = try? JSONSerialization.jsonObject(with: httpBody) as? [String: Any],
-               parsed["action"] as? String == "capabilities" {
+            if request.httpMethod == "GET" {
                 bodyObject = [
                     "ok": true,
                     "serviceVersion": 1,
@@ -467,7 +463,7 @@ final class CookProStoreTests: XCTestCase {
                 ]
             }
             let data = try JSONSerialization.data(withJSONObject: bodyObject)
-            return (data, HTTPURLResponse(url: guidanceEndpoint, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
         let guidanceCaps = try await guidanceService.capabilities(authorization: .appleJWS(validSampleJWS))
         XCTAssertTrue(guidanceCaps.enabled)

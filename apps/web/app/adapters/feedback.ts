@@ -57,8 +57,8 @@ interface FunctionResult {
 
 /** The public feedback endpoint identifies all Web submissions by device ID. */
 async function postFeedbackHttp(data: Record<string, unknown>, fetcher: typeof fetch): Promise<unknown> {
-  const name = data.environment === 'test' ? 'cook-feedback-test' : 'cook-feedback'
-  const response = await fetcher(`https://api.yunle.fun/${name}`, {
+  const path = data.environment === 'test' ? '/v1/cook/feedback/test' : '/v1/cook/feedback'
+  const response = await fetcher(`https://api.yunle.fun${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'omit',

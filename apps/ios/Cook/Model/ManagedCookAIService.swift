@@ -84,7 +84,7 @@ struct ManagedCookAIService: ManagedCookAIServing {
     }
 
     func capabilities(authorization: CookAIAuthorization) async throws -> ManagedCookAICapability {
-        let body = try await request(["action": "capabilities"], authorization: authorization)
+        let body = try await request(method: "GET", suffix: "capabilities", fields: nil, authorization: authorization)
         guard let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
               Set(object.keys).isSubset(of: ["ok", "serviceVersion", "enabled", "membership", "code"]),
               let membership = object["membership"] as? [String: Any],
@@ -112,9 +112,14 @@ struct ManagedCookAIService: ManagedCookAIServing {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.count <= 1_000 else {
             throw ManagedCookAIError.invalidInput
         }
-        let body = try await request(["action": "parse", "schemaVersion": SearchIntent.currentSchemaVersion,
-                                      "policyVersion": SearchIntent.currentPolicyVersion,
-                                      "dataVersion": data.meta.dataVersion, "text": text], authorization: authorization)
+        let body = try await request(
+            method: "POST",
+            suffix: nil,
+            fields: ["schemaVersion": SearchIntent.currentSchemaVersion,
+                     "policyVersion": SearchIntent.currentPolicyVersion,
+                     "dataVersion": data.meta.dataVersion, "text": text],
+            authorization: authorization
+        )
         guard let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
               Set(object.keys) == ["ok", "intent"], let rawIntent = object["intent"] as? [String: Any] else {
             throw ManagedCookAIError.invalidResponse
@@ -126,28 +131,31 @@ struct ManagedCookAIService: ManagedCookAIServing {
         } catch is CookAIIntentValidationFailure { throw ManagedCookAIError.invalidResponse }
     }
 
-    private func request(_ fields: [String: Any], authorization: CookAIAuthorization) async throws -> Data {
+    private func request(method: String, suffix: String?, fields: [String: Any]?, authorization: CookAIAuthorization) async throws -> Data {
         try Task.checkCancellation()
         guard let endpoint else { throw ManagedCookAIError.unconfigured }
+        let targetURL = suffix.map { endpoint.appendingPathComponent($0) } ?? endpoint
         guard authorization.isValidForTransmission else {
             switch authorization {
             case .yunlefunBearer: throw ManagedCookAIError.loginRequired
             case .appleJWS: throw ManagedCookAIError.membershipRequired
             }
         }
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
+        var request = URLRequest(url: targetURL)
+        request.httpMethod = method
         request.timeoutInterval = 45
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue(authorization.headerValue, forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-        request.httpBody = try JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)
+        if let fields {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)
+        }
         do {
             let (body, response) = try await transport(request)
             try Task.checkCancellation()
-            guard let http = response as? HTTPURLResponse, http.url == endpoint, body.count <= 65_536 else {
+            guard let http = response as? HTTPURLResponse, http.url == targetURL, body.count <= 65_536 else {
                 throw ManagedCookAIError.invalidResponse
             }
             let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
@@ -176,7 +184,7 @@ struct ManagedCookAIService: ManagedCookAIServing {
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
               !url.path.isEmpty, url.path != "/" else { return nil }
         let host = url.host?.lowercased() ?? ""
-        guard host == "api.yunle.fun", url.path == "/cook-ai-intent" else { return nil }
+        guard host == "api.yunle.fun", url.path == "/v1/cook/ai/intent" else { return nil }
         return url
     }
 

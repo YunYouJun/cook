@@ -28,7 +28,7 @@ private actor StepGuidanceTransportStub {
 @MainActor
 final class StepGuidanceServiceTests: XCTestCase {
     private let key = "sk-test-guidance-not-a-real-key"
-    private let managedEndpoint = URL(string: "https://api.yunle.fun/cook-ai-guidance")!
+    private let managedEndpoint = URL(string: "https://api.yunle.fun/v1/cook/ai/guidance")!
     private let token = "test-yunlefun-guidance-bearer"
 
     private func text() -> RecipeText {
@@ -148,9 +148,10 @@ final class StepGuidanceServiceTests: XCTestCase {
     }
 
     func testManagedCapabilityIsIndependentAndStrict() async throws {
+        let capabilitiesEndpoint = managedEndpoint.appendingPathComponent("capabilities")
         let transport = StepGuidanceTransportStub(
             body: try managedCapability(),
-            responseURL: managedEndpoint
+            responseURL: capabilitiesEndpoint
         )
         let service = ManagedStepGuidanceService(endpoint: managedEndpoint, transport: {
             try await transport.send($0)
@@ -159,15 +160,14 @@ final class StepGuidanceServiceTests: XCTestCase {
         XCTAssertTrue(capability.enabled)
         let requests = await transport.requests
         let request = try XCTUnwrap(requests.first)
-        XCTAssertEqual(request.url, managedEndpoint)
+        XCTAssertEqual(request.url, capabilitiesEndpoint)
+        XCTAssertEqual(request.httpMethod, "GET")
         XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer \(token)")
-        let body = try XCTUnwrap(request.httpBody)
-        XCTAssertEqual(try JSONSerialization.jsonObject(with: body) as? [String: String],
-                       ["action": "capabilities"])
+        XCTAssertNil(request.httpBody)
 
         let disabled = StepGuidanceTransportStub(
             body: try managedCapability(enabled: false),
-            responseURL: managedEndpoint
+            responseURL: capabilitiesEndpoint
         )
         let disabledService = ManagedStepGuidanceService(endpoint: managedEndpoint, transport: {
             try await disabled.send($0)
@@ -192,10 +192,9 @@ final class StepGuidanceServiceTests: XCTestCase {
         let body = try XCTUnwrap(requests.first?.httpBody)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
         XCTAssertEqual(Set(json.keys), [
-            "action", "schemaVersion", "policyVersion", "dataVersion", "sourceFingerprint",
+            "schemaVersion", "policyVersion", "dataVersion", "sourceFingerprint",
             "recipeID", "stepID", "servings", "kind", "requestID", "contextRevision", "question",
         ])
-        XCTAssertEqual(json["action"] as? String, "guidance")
         XCTAssertEqual(json["question"] as? String, "是不是要一直翻炒？")
         let raw = String(decoding: body, as: UTF8.self)
         for forbidden in [prompt.recipeName, token, "userId", "member", "apiKey", "ingredients", "sources"] {
@@ -211,7 +210,7 @@ final class StepGuidanceServiceTests: XCTestCase {
             (429, "BUDGET_EXHAUSTED", .budgetExhausted),
         ] as [(Int, String?, StepGuidanceError)] {
             let body = try JSONSerialization.data(withJSONObject: ["ok": false, "code": code as Any])
-            let transport = StepGuidanceTransportStub(status: status, body: body, responseURL: managedEndpoint)
+            let transport = StepGuidanceTransportStub(status: status, body: body, responseURL: managedEndpoint.appendingPathComponent("capabilities"))
             let service = ManagedStepGuidanceService(endpoint: managedEndpoint, transport: {
                 try await transport.send($0)
             })
@@ -228,17 +227,18 @@ final class StepGuidanceServiceTests: XCTestCase {
 
     func testGuidanceEndpointsCannotBeRedirectedOrConfiguredOnAnotherHost() async throws {
         for raw in [
-            "http://api.yunle.fun/cook-ai-guidance",
-            "https://api.yunle.fun/cook-ai-intent",
-            "https://other.example/cook-ai-guidance",
-            "https://api.yunle.fun/cook-ai-guidance?token=x",
+            "http://api.yunle.fun/v1/cook/ai/guidance",
+            "https://api.yunle.fun/v1/cook/ai/intent",
+            "https://api.yunle.fun/cook-ai-guidance",
+            "https://other.example/v1/cook/ai/guidance",
+            "https://api.yunle.fun/v1/cook/ai/guidance?token=x",
         ] {
             let service = ManagedStepGuidanceService(endpoint: URL(string: raw)!)
             XCTAssertFalse(service.isConfigured, raw)
         }
         let transport = StepGuidanceTransportStub(
             body: try managedCapability(),
-            responseURL: URL(string: "https://other.example/cook-ai-guidance")!
+            responseURL: URL(string: "https://other.example/v1/cook/ai/guidance")!
         )
         let service = ManagedStepGuidanceService(endpoint: managedEndpoint, transport: {
             try await transport.send($0)

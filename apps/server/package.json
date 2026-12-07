@@ -1,0 +1,22 @@
+{
+  "name": "@yunyoujun/cook-server",
+  "type": "module",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone REST API server for 云食册 (api.yunle.fun/v1/cook/*)",
+  "scripts": {
+    "dev": "tsx watch src/entry-node.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "start": "node dist/entry-node.js"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "hono": "^4.13.23",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  }
+}
