@@ -486,9 +486,17 @@ test('fridge vision falls back to legacy CloudBase auth for old tokens unless di
 })
 
 test('fridge vision keeps concurrent same-token legacy and OIDC requests isolated', async () => {
+  let arrived = 0
+  let releaseBoth
+  const bothArrived = new Promise((resolve) => {
+    releaseBoth = resolve
+  })
   const sameTokenAdapters = createAdapters({ enabled: true, provider: 'deepseek', apiKey: 'test-deepseek-key', allowLegacyCloudBaseAuth: true }, async (url) => {
     if (url === IDENTITY_URL) {
-      await new Promise(resolve => setTimeout(resolve, 10))
+      arrived += 1
+      if (arrived === 2)
+        releaseBoth()
+      await bothArrived
       return Response.json({ error: 'invalid_token' }, { status: 401 })
     }
     if (url === LEGACY_IDENTITY_URL)

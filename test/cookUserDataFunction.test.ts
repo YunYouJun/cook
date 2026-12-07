@@ -390,6 +390,9 @@ describe('cook-user-data function', () => {
         action: 'get',
         headers: { Authorization: 'Bearer legacy-cloudbase-token' },
       })).resolves.toEqual({ ok: false, code: 'LOGIN_REQUIRED' })
+      await expect(fn.main({
+        action: 'get',
+      })).resolves.toEqual({ ok: false, code: 'LOGIN_REQUIRED' })
     }
     finally {
       if (prev === undefined)
@@ -399,7 +402,7 @@ describe('cook-user-data function', () => {
     }
   })
 
-  it('fails closed when account/me returns 403 or when userinfo stream aborts mid-read', async () => {
+  it('fails closed with retryable errors when account/me returns 403, malformed 200 JSON, or when userinfo stream aborts mid-read', async () => {
     const { docs } = createApp({ uid: 'oidc-user-2' })
     docs.set('oidc-user-2', { _id: 'oidc-user-2', membership: { expireAt: Date.now() + 60_000 } })
 
@@ -417,6 +420,20 @@ describe('cook-user-data function', () => {
       headers: { Authorization: 'Bearer oidc-denied-token' },
       document,
     })).resolves.toEqual({ ok: false, code: 'LOGIN_REQUIRED' })
+
+    fn._internal.setFetchForTest((async (url: string | URL | Request) => {
+      const target = String(url)
+      if (target === fn._internal.IDENTITY_URL)
+        return Response.json({ sub: 'oidc-user-2', status: 'ACTIVE', is_anonymous: false })
+      if (target === fn._internal.ACCOUNT_URL)
+        return Response.json({ unexpected: true })
+      throw new Error(`Unexpected URL ${target}`)
+    }) as typeof fetch)
+
+    await expect(fn.main({
+      action: 'get',
+      headers: { Authorization: 'Bearer oidc-malformed-account' },
+    })).resolves.toEqual({ ok: false, code: 'INTERNAL_ERROR' })
 
     fn._internal.setFetchForTest((async () => {
       const brokenBody = new ReadableStream({

@@ -177,6 +177,8 @@ function verifiedOidcUid(profile) {
 async function resolveCaller(event) {
   const { present, token } = extractBearerToken(event?.headers)
   if (!present) {
+    if (!allowLegacyCloudBaseAuth())
+      throw new LoginRequiredError()
     const uid = callerUid()
     if (!uid)
       throw new LoginRequiredError()
@@ -222,7 +224,7 @@ async function hasActiveMembership(uid, authMode, token, now) {
         && (membership.expireAt === null || (Number.isSafeInteger(membership.expireAt) && membership.expireAt >= 0))) {
         return membership.isActive === true && Number.isSafeInteger(membership.expireAt) && membership.expireAt > now
       }
-      return false
+      throw new Error('account_invalid_response')
     }
     if (!allowLegacyCloudBaseAuth())
       throw new Error(`account_status_${http.status}`)
