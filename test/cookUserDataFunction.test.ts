@@ -426,6 +426,20 @@ describe('cook-user-data function', () => {
       if (target === fn._internal.IDENTITY_URL)
         return Response.json({ sub: 'oidc-user-2', status: 'ACTIVE', is_anonymous: false })
       if (target === fn._internal.ACCOUNT_URL)
+        return Response.json({ code: 'login_required' })
+      throw new Error(`Unexpected URL ${target}`)
+    }) as typeof fetch)
+
+    await expect(fn.main({
+      action: 'get',
+      headers: { Authorization: 'Bearer oidc-envelope-login-required' },
+    })).resolves.toEqual({ ok: false, code: 'LOGIN_REQUIRED' })
+
+    fn._internal.setFetchForTest((async (url: string | URL | Request) => {
+      const target = String(url)
+      if (target === fn._internal.IDENTITY_URL)
+        return Response.json({ sub: 'oidc-user-2', status: 'ACTIVE', is_anonymous: false })
+      if (target === fn._internal.ACCOUNT_URL)
         return Response.json({ unexpected: true })
       throw new Error(`Unexpected URL ${target}`)
     }) as typeof fetch)

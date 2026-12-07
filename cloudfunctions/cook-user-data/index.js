@@ -219,6 +219,8 @@ async function hasActiveMembership(uid, authMode, token, now) {
       throw new LoginRequiredError()
     if (http.ok) {
       const account = await boundedJson(http, 16_384)
+      if (account?.code === 'login_required')
+        throw new LoginRequiredError()
       const membership = account?.membership
       if (isRecord(membership) && typeof membership.isActive === 'boolean'
         && (membership.expireAt === null || (Number.isSafeInteger(membership.expireAt) && membership.expireAt >= 0))) {
