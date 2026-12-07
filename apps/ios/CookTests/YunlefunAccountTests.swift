@@ -43,6 +43,8 @@ final class YunlefunSSOTests: XCTestCase {
         XCTAssertEqual(query["redirect_uri"], YunlefunSSO.redirectURI)
         XCTAssertEqual(query["scope"], "openid profile email offline_access")
         XCTAssertEqual(query["resource"], "https://api.yunle.fun")
+        XCTAssertEqual(query["prompt"], "login select_account")
+        XCTAssertEqual(query["redirect_uri"], "https://cook.yunyoujun.cn/auth/native-callback")
         XCTAssertEqual(query["state"], transaction.state)
         XCTAssertEqual(query["code_challenge_method"], "S256")
         let challenge = Data(SHA256.hash(data: Data(transaction.verifier.utf8))).base64EncodedString()
@@ -66,10 +68,11 @@ final class YunlefunSSOTests: XCTestCase {
 
     func testRejectsWrongOriginQueryIssuerNonceAndEmbeddedTokens() throws {
         let transaction = try YunlefunSSO()
-        for redirect in ["http://cook.yunyoujun.cn/auth/callback",
-                         "https://evil.example/auth/callback",
+        for redirect in ["http://cook.yunyoujun.cn/auth/native-callback",
+                         "https://evil.example/auth/native-callback",
+                         "https://cook.yunyoujun.cn/auth/callback",
                          "https://cook.yunyoujun.cn/other/callback",
-                         "https://cook.yunyoujun.cn/auth/callback#fragment"] {
+                         "https://cook.yunyoujun.cn/auth/native-callback#fragment"] {
             XCTAssertThrowsError(try transaction.exchangeFields(callback: callback(transaction, redirect: redirect)))
         }
         for changes: [String: String?] in [
@@ -173,6 +176,7 @@ final class YunlefunSSOTests: XCTestCase {
 
 @MainActor
 private final class AccountServiceStub: YunlefunAccountServing {
+    var supportsWeChatAccount = true
     var credential = YunlefunCredential(accessToken: "access", refreshToken: "refresh", subject: "user-1",
                                        expiresAt: Date().addingTimeInterval(3600), deviceID: "installation")
     var user = YunlefunAccount(id: "user-1", name: "云游君", username: nil, status: "ACTIVE", isAnonymous: false)
@@ -861,11 +865,21 @@ final class YunlefunAccountServiceTests: XCTestCase {
         let form = try XCTUnwrap(String(data: XCTUnwrap(requests[0].httpBody), encoding: .utf8))
         XCTAssertTrue(form.contains("client_id=cook-ios"))
         XCTAssertTrue(form.contains("token=refresh"))
+
+        for status in [404, 405] {
+            let unimplemented = AccountTransportStub([(status, #"{"error":"not_found"}"#)])
+            let unimplementedService = YunlefunAccountService(transport: { try await unimplemented.send($0) })
+            try await unimplementedService.signOut(AccountServiceStub().credential)
+        }
     }
 
     func testDisabledWeChatAndWebHandoffFailClosedWithoutLegacyNetworkRequests() async throws {
         let transport = AccountTransportStub([])
         let service = YunlefunAccountService(transport: { try await transport.send($0) })
+        XCTAssertFalse(service.supportsWeChatAccount)
+        let weChatFake = WeChatAuthorizationStub()
+        let store = YunlefunAccountStore(service: service, vault: MemoryYunlefunAccountVault(), weChat: weChatFake)
+        XCTAssertFalse(store.canUseWeChat)
         let supported = try await service.supportsAccountWebHandoff()
         XCTAssertFalse(supported)
         do {

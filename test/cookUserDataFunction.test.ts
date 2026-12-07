@@ -4,11 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 interface FunctionModule {
   main: (event?: Record<string, unknown>) => Promise<Record<string, unknown>>
   _internal: {
+    ACCOUNT_URL: string
     COLLECTION: string
+    IDENTITY_URL: string
     LIST_LIMITS: Record<string, number>
     MAX_DOCUMENT_BYTES: number
     readDocument: (value: unknown) => Record<string, unknown> | null
     setAppForTest: (app: unknown) => void
+    setFetchForTest: (fetchImpl: typeof fetch) => void
   }
 }
 
@@ -59,6 +62,7 @@ const document = {
 describe('cook-user-data function', () => {
   beforeEach(() => {
     vi.useRealTimers()
+    fn._internal.setFetchForTest(globalThis.fetch)
   })
 
   it('rejects callers without a real account', async () => {
@@ -315,5 +319,51 @@ describe('cook-user-data function', () => {
       }
     })
     await expect(fn.main({ action: 'sync', document })).resolves.toEqual({ ok: false, code: 'LOGIN_REQUIRED' })
+  })
+
+  it('verifies OIDC bearer tokens against auth.yunle.fun and api.yunle.fun without CloudBase caller auth', async () => {
+    const { docs } = createApp(() => {
+      throw new Error('cloudbase auth must not be required for OIDC callers')
+    })
+    const requests: { url: string, authorization: string | null }[] = []
+    fn._internal.setFetchForTest((async (url: string | URL | Request, init?: RequestInit) => {
+      const target = String(url)
+      const headers = new Headers(init?.headers)
+      requests.push({ url: target, authorization: headers.get('Authorization') })
+      if (target === fn._internal.IDENTITY_URL)
+        return Response.json({ sub: 'oidc-user-1', status: 'ACTIVE', is_anonymous: false })
+      if (target === fn._internal.ACCOUNT_URL)
+        return Response.json({ membership: { isActive: true, expireAt: Date.now() + 60_000 } })
+      throw new Error(`Unexpected URL ${target}`)
+    }) as typeof fetch)
+
+    const result = await fn.main({
+      action: 'sync',
+      headers: { authorization: 'Bearer oidc-access-token' },
+      document,
+    })
+
+    expect(result).toMatchObject({ ok: true, protocolVersion: 2 })
+    expect(docs.get('oidc-user-1')?.favorites).toEqual(document.favorites)
+    expect(requests).toEqual([
+      { url: fn._internal.IDENTITY_URL, authorization: 'Bearer oidc-access-token' },
+      { url: fn._internal.ACCOUNT_URL, authorization: 'Bearer oidc-access-token' },
+    ])
+
+    fn._internal.setFetchForTest((async (url: string | URL | Request) => {
+      if (String(url) === fn._internal.IDENTITY_URL)
+        return Response.json({ error: 'invalid_token' }, { status: 401 })
+      throw new Error(`Unexpected URL ${String(url)}`)
+    }) as typeof fetch)
+
+    await expect(fn.main({
+      action: 'get',
+      headers: { Authorization: 'Bearer expired-token' },
+    })).resolves.toEqual({ ok: false, code: 'LOGIN_REQUIRED' })
+
+    await expect(fn.main({
+      action: 'get',
+      headers: { Authorization: 'Basic dXNlcjpwYXNz' },
+    })).resolves.toEqual({ ok: false, code: 'LOGIN_REQUIRED' })
   })
 })

@@ -186,6 +186,8 @@ class P3AndP4ContractsTest {
         val sso = YunlefunSSO(createdAtMs = nowMs, nonce = "nonce-fixed-123", verifier = "verifier-fixed-456")
         assertTrue(sso.authorizationUrl.startsWith("${YunlefunSSO.AUTHORIZE_ENDPOINT}?"))
         assertTrue(sso.authorizationUrl.contains("code_challenge_method=S256"))
+        assertEquals("https://cook.yunyoujun.cn/auth/native-callback", YunlefunSSO.REDIRECT_URI)
+        assertTrue(sso.authorizationUrl.contains("prompt=login+select_account"))
 
         val validCode = "A".repeat(43)
         val callbackUrl = "${YunlefunSSO.REDIRECT_URI}?code=$validCode&state=nonce-fixed-123&iss=${java.net.URLEncoder.encode(YunlefunSSO.ISSUER, "UTF-8")}"

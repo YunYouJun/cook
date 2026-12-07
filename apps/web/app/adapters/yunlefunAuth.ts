@@ -33,7 +33,7 @@ export function createCookBrowserAuthClient(
     resource: config.resource,
     redirectUri: config.redirectUri,
     scope: config.scope,
-    storage: dependencies.storage !== undefined ? dependencies.storage : safeWebStorage('localStorage'),
+    storage: dependencies.storage !== undefined ? dependencies.storage : safeWebStorage('sessionStorage'),
     transactionStorage: dependencies.transactionStorage ?? safeWebStorage('sessionStorage'),
     autoLogin: 'off',
     stripPlaceholderEmail: true,

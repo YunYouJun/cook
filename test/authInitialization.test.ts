@@ -11,23 +11,30 @@ describe('auth callback path recognition', () => {
     expect(isAuthCallbackUrl(path)).toBe(true)
   })
 
-  it.each(['/home', '/auth/callback-other', '/auth/callback/other'])('keeps other paths deferred: %s', (path) => {
+  it.each(['/home', '/auth/callback-other', '/auth/callback/other', '/auth/native-callback'])('keeps other paths deferred from web SDK callback init: %s', (path) => {
     expect(isAuthCallbackUrl(path)).toBe(false)
   })
 })
 
 describe('native callback copy fallback', () => {
   const callback = 'https://cook.yunyoujun.cn/auth/callback?platform=native'
+  const nativeCallback = 'https://cook.yunyoujun.cn/auth/native-callback'
   const handoff = `cook_handoff=${'a'.repeat(43)}.${'b'.repeat(43)}`
 
-  it('accepts the existing native login and account handoff fragments', () => {
+  it('accepts dedicated native-callback OAuth queries and legacy handoff fragments', () => {
+    expect(nativeReturnUrl(`${nativeCallback}?code=c1&state=s1`)).toBe(`${nativeCallback}?code=c1&state=s1`)
+    expect(nativeReturnUrl(`${nativeCallback}?error=access_denied&state=s1`)).toBe(`${nativeCallback}?error=access_denied&state=s1`)
+    expect(nativeReturnUrl(`${nativeCallback}#${handoff}`)).toBe(`${nativeCallback}#${handoff}`)
     for (const fragment of [handoff, 'ylf_sso=example_base64url-42']) {
       expect(nativeReturnUrl(`${callback}#${fragment}`)).toBe(`${callback}#${fragment}`)
     }
   })
 
-  it('requires the exact registered origin and callback and rejects malformed or oversized fragments', () => {
+  it('requires the exact registered origin and callback and rejects malformed or oversized values', () => {
     for (const href of [
+      `${nativeCallback.replace('cook.yunyoujun.cn', 'cook.yunle.fun')}?code=c1&state=s1`,
+      `${nativeCallback}?state=only-state`,
+      `${nativeCallback}?code=c1#fragment`,
       `${callback.replace('cook.yunyoujun.cn', 'cook.yunle.fun')}#${handoff}`,
       `${callback}&next=/my#${handoff}`,
       `${callback}#${handoff}.extra`,

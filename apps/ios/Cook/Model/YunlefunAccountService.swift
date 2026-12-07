@@ -102,6 +102,7 @@ enum WeChatSignupError: LocalizedError {
 
 @MainActor
 protocol YunlefunAccountServing {
+    var supportsWeChatAccount: Bool { get }
     func signIn(fields: [String: String], deviceID: String) async throws -> YunlefunCredential
     func refresh(_ credential: YunlefunCredential) async throws -> YunlefunCredential
     func account(_ credential: YunlefunCredential) async throws -> YunlefunAccount
@@ -114,6 +115,7 @@ protocol YunlefunAccountServing {
 }
 
 extension YunlefunAccountServing {
+    var supportsWeChatAccount: Bool { false }
     func signInWithWeChat(code: String, deviceID: String) async throws -> YunlefunCredential {
         throw WeChatAccountError.unavailable
     }
@@ -208,7 +210,8 @@ struct YunlefunAccountService: YunlefunAccountServing {
                 "token": credential.refreshToken,
                 "client_id": YunlefunSSO.clientID,
             ],
-            credential: credential
+            credential: credential,
+            allowedStatusCodes: [404, 405]
         )
     }
 
@@ -284,7 +287,8 @@ struct YunlefunAccountService: YunlefunAccountServing {
         formFields: [String: String]? = nil,
         credential: YunlefunCredential? = nil,
         deviceID: String? = nil,
-        timeout: TimeInterval? = nil
+        timeout: TimeInterval? = nil,
+        allowedStatusCodes: Set<Int> = []
     ) async throws -> Data {
         var request = URLRequest(url: url)
         if let timeout { request.timeoutInterval = timeout }
@@ -307,7 +311,7 @@ struct YunlefunAccountService: YunlefunAccountServing {
               data.count < 256 * 1024 else {
             throw YunlefunAccountError.invalidResponse
         }
-        guard (200..<300).contains(http.statusCode) else {
+        guard (200..<300).contains(http.statusCode) || allowedStatusCodes.contains(http.statusCode) else {
             let failure = try? JSONDecoder().decode(ServiceFailure.self, from: data)
             Self.logger.error("Account endpoint \(url.path, privacy: .public) returned HTTP \(http.statusCode)")
             if http.statusCode == 401 || ["invalid_grant", "invalid_token", "unauthenticated", "user_not_found", "user_disabled"].contains(failure?.error ?? "") {

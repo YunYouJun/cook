@@ -47,6 +47,18 @@ describe('web OAuth 2.1 authorization and identity adapters', () => {
     expect(authUrl.searchParams.get('code_challenge_method')).toBe('S256')
   })
 
+  it('defaults to sessionStorage so concurrent tabs do not clobber rotating refresh tokens', () => {
+    const client = createCookBrowserAuthClient(config)
+    client.setSession({
+      accessToken: 'a'.repeat(32),
+      refreshToken: 'r'.repeat(32),
+      expiresAt: Date.now() + 60_000,
+    })
+
+    expect(localStorage.length).toBe(0)
+    expect(sessionStorage.length).toBeGreaterThan(0)
+  })
+
   it('skips userinfo fetches during restore when no OAuth session is stored', async () => {
     const fetchUserInfo = vi.fn()
     const fakeClient = {

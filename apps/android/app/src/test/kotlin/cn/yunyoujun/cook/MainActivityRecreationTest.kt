@@ -1564,6 +1564,7 @@ class MainActivityRecreationTest {
         }
 
         for (url in listOf(
+            "https://cook.yunyoujun.cn/auth/native-callback?platform=native",
             "https://cook.yunyoujun.cn/auth/callback?platform=native",
             "https://cook.yunyoujun.cn/auth/callback?platform=web&platform=%6eative",
             "https://elsewhere.example/auth/callback?code=fixture",

@@ -13,6 +13,9 @@ const { membershipAccessExpiry } = require('./membership-access')
 const { normalizeUserData, mergeUserData } = require('./user-data.cjs')
 
 const COLLECTION = 'cook_user_data'
+const IDENTITY_URL = 'https://auth.yunle.fun/api/auth/oauth2/userinfo'
+const ACCOUNT_URL = 'https://api.yunle.fun/v1/account/me'
+const AUTH_TIMEOUT_MS = 5000
 const USER_DATA_VERSION = 1
 const MAX_DOCUMENT_BYTES = 256 * 1024
 const LIST_LIMITS = {
@@ -24,6 +27,9 @@ const LIST_LIMITS = {
 const ANON_UIDS = new Set(['', 'anon'])
 
 class AccountDeletionInProgress extends Error {}
+class LoginRequiredError extends Error {}
+
+let fetchImpl = globalThis.fetch
 
 async function readStoredDocument(reference) {
   try {
@@ -82,6 +88,128 @@ function callerUid() {
   catch {
     return ''
   }
+}
+
+function extractBearerToken(headers) {
+  if (!isRecord(headers))
+    return { present: false, token: '' }
+  let raw
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === 'authorization') {
+      if (raw !== undefined)
+        return { present: true, token: '' }
+      raw = value
+    }
+  }
+  if (raw === undefined)
+    return { present: false, token: '' }
+  if (typeof raw !== 'string')
+    return { present: true, token: '' }
+  const match = raw.trim().match(/^Bearer\s+(\S+)$/i)
+  const token = match ? match[1] : ''
+  if (!token || Buffer.byteLength(token) > 16_384 || !/^[\x21-\x7E]+$/.test(token))
+    return { present: true, token: '' }
+  return { present: true, token }
+}
+
+async function boundedJson(http, maximum) {
+  const declared = http.headers.get('content-length')
+  if (declared && (!/^\d+$/.test(declared) || Number(declared) > maximum))
+    return null
+  if (!http.body)
+    return null
+  const reader = http.body.getReader()
+  let length = 0
+  const chunks = []
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done)
+        break
+      length += value.byteLength
+      if (length > maximum)
+        return null
+      chunks.push(Buffer.from(value))
+    }
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  }
+  catch {
+    return null
+  }
+  finally {
+    await reader.cancel().catch(() => undefined)
+    reader.releaseLock()
+  }
+}
+
+async function fixedAuthFetch(url, token) {
+  const http = await fetchImpl(url, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${token}` },
+    redirect: 'error',
+    credentials: 'omit',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
+  })
+  if (http.redirected || (http.url && http.url !== url))
+    throw new LoginRequiredError()
+  return http
+}
+
+function verifiedOidcUid(profile) {
+  if (!isRecord(profile) || typeof profile.sub !== 'string' || !/^[\w.:-]{1,256}$/.test(profile.sub)
+    || ANON_UIDS.has(profile.sub) || ['anonymous', 'service_account'].includes(profile.sub.toLowerCase())
+    || profile.is_anonymous === true || profile.isAnonymous === true || profile.role === 'anonymous'
+    || profile.user_metadata?.is_anonymous === true || profile.user_metadata?.isAnonymous === true
+    || (profile.status !== undefined && (typeof profile.status !== 'string' || !['ACTIVE', 'DEFAULT'].includes(profile.status.toUpperCase())))) {
+    return ''
+  }
+  return profile.sub
+}
+
+async function resolveCaller(event) {
+  const { present, token } = extractBearerToken(event?.headers)
+  if (!present) {
+    const uid = callerUid()
+    if (!uid)
+      throw new LoginRequiredError()
+    return { uid, authMode: 'cloudbase', token: '' }
+  }
+  if (!token)
+    throw new LoginRequiredError()
+  const http = await fixedAuthFetch(IDENTITY_URL, token)
+  if (http.status === 400 || http.status === 401 || http.status === 403)
+    throw new LoginRequiredError()
+  if (!http.ok)
+    throw new Error(`identity_status_${http.status}`)
+  const profile = await boundedJson(http, 262_144)
+  const uid = verifiedOidcUid(profile)
+  if (!uid)
+    throw new LoginRequiredError()
+  return { uid, authMode: 'oidc', token }
+}
+
+async function hasActiveMembership(uid, authMode, token, now) {
+  if (authMode === 'oidc' && token) {
+    try {
+      const http = await fixedAuthFetch(ACCOUNT_URL, token)
+      if (http.status === 401)
+        throw new LoginRequiredError()
+      if (http.ok) {
+        const account = await boundedJson(http, 16_384)
+        const membership = account?.membership
+        if (isRecord(membership) && typeof membership.isActive === 'boolean'
+          && (membership.expireAt === null || (Number.isSafeInteger(membership.expireAt) && membership.expireAt >= 0))) {
+          return membership.isActive === true && Number.isSafeInteger(membership.expireAt) && membership.expireAt > now
+        }
+      }
+    }
+    catch (error) {
+      if (error instanceof LoginRequiredError)
+        throw error
+    }
+  }
+  return activeMembership(uid, now)
 }
 
 function fail(code) {
@@ -163,20 +291,18 @@ async function setDocument(uid, input, now) {
 }
 
 async function main(event = {}) {
-  const uid = callerUid()
-  if (!uid)
-    return fail('LOGIN_REQUIRED')
-  // Binding only: never use a client value to choose a document. This rejects
-  // an SDK session change that occurs while the browser awaits initialization.
-  if (event.ownerDigest !== undefined && event.ownerDigest !== createHash('sha256').update(uid).digest('hex'))
-    return fail('SESSION_CHANGED')
-
   try {
+    const { uid, authMode, token } = await resolveCaller(event)
+    // Binding only: never use a client value to choose a document. This rejects
+    // an SDK session change that occurs while the browser awaits initialization.
+    if (event.ownerDigest !== undefined && event.ownerDigest !== createHash('sha256').update(uid).digest('hex'))
+      return fail('SESSION_CHANGED')
+
     // A still-valid token must not read or recreate an account's sync copy
     // during the cooling-off period or after the deletion worker removes it.
     if (await accountDeletionBlocksSync(uid))
       return fail('LOGIN_REQUIRED')
-    if (!await activeMembership(uid, Date.now()))
+    if (!await hasActiveMembership(uid, authMode, token, Date.now()))
       return fail('MEMBERSHIP_REQUIRED')
     switch (event.action) {
       case 'capabilities':
@@ -191,7 +317,7 @@ async function main(event = {}) {
     }
   }
   catch (error) {
-    if (error instanceof AccountDeletionInProgress)
+    if (error instanceof LoginRequiredError || error instanceof AccountDeletionInProgress)
       return fail('LOGIN_REQUIRED')
     // SDK messages can contain document IDs or payloads; keep logs categorical.
     console.error('[cook-user-data]', 'request_failed')
@@ -201,11 +327,16 @@ async function main(event = {}) {
 
 exports.main = main
 exports._internal = {
+  ACCOUNT_URL,
   COLLECTION,
+  IDENTITY_URL,
   LIST_LIMITS,
   MAX_DOCUMENT_BYTES,
   readDocument,
   setAppForTest(nextApp) {
     app = nextApp
+  },
+  setFetchForTest(nextFetch) {
+    fetchImpl = nextFetch
   },
 }

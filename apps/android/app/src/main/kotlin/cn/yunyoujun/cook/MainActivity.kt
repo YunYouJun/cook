@@ -236,7 +236,7 @@ class MainActivity : ComponentActivity() {
             accountBrowser.approveWebsite(container.yunlefunSessionManager, rawUrl)
             return
         }
-        if (YunlefunSSO.isSignInCallback(rawUrl) && container.yunlefunSessionManager.matchesPendingSsoState(rawUrl)) {
+        if (YunlefunSSO.isSignInCallback(rawUrl)) {
             accountBrowser.completeSignIn(container.yunlefunSessionManager, rawUrl)
             return
         }

@@ -41,7 +41,7 @@
                 <data
                     android:scheme="https"
                     android:host="cook.yunyoujun.cn"
-                    android:path="/auth/callback" />
+                    android:path="/auth/native-callback" />
             </intent-filter>
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />

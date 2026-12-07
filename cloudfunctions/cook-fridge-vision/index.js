@@ -6,6 +6,8 @@ const { VisionError, cleanupExpiredQuota, reserveQuota } = require('./quota')
 const ENV_ID = 'yunlefun-8g7ybcxc7345c490'
 const IDENTITY_URL = 'https://auth.yunle.fun/api/auth/oauth2/userinfo'
 const ACCOUNT_URL = 'https://api.yunle.fun/v1/account/me'
+const LEGACY_IDENTITY_URL = `https://${ENV_ID}.api.tcloudbasegateway.com/auth/v1/user/me`
+const LEGACY_ACCOUNT_URL = `https://${ENV_ID}.api.tcloudbasegateway.com/v1/functions/account-api`
 const PROVIDERS = Object.freeze({
   qwen: { url: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', model: 'qwen-vl-plus', apiKeyVariable: 'COOK_FRIDGE_VISION_API_KEY' },
   deepseek: { url: 'https://api.deepseek.com/chat/completions', model: 'deepseek-flash', apiKeyVariable: 'COOK_FRIDGE_VISION_DEEPSEEK_API_KEY' },
@@ -37,7 +39,7 @@ function readConfig(env = process.env) {
   const enabled = env.COOK_FRIDGE_VISION_ENABLED === 'true' && Boolean(selected)
     && (!selected?.apiKeyVariable || /^[\x21-\x7E]{1,512}$/.test(apiKey))
     && quotaSalt.length >= 32 && quotaSalt.length <= 512 && userDailyLimit > 0 && dailyRequestBudget > 0
-  return { enabled, provider, apiKey, quotaSalt, userDailyLimit, dailyRequestBudget }
+  return { enabled, allowLegacyCloudBaseAuth: env.COOK_ALLOW_LEGACY_CLOUDBASE_AUTH !== 'false', provider, apiKey, quotaSalt, userDailyLimit, dailyRequestBudget }
 }
 
 function parseLimit(text, max) {
@@ -151,27 +153,52 @@ function parseModel(body) {
   return validateNames(decoded.ingredients)
 }
 
-function createAdapters({ apiKey, provider }, fetchImpl = globalThis.fetch, getModel = getCloudBaseModel) {
+function createAdapters({ apiKey, provider, allowLegacyCloudBaseAuth = true }, fetchImpl = globalThis.fetch, getModel = getCloudBaseModel) {
   async function fixedFetch(url, request, ms) {
     const result = await fetchImpl(url, { ...request, redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(ms) })
     if (result.redirected || (result.url && result.url !== url))
       throw new VisionError('SERVICE_UNAVAILABLE')
     return result
   }
+  const legacyTokens = new Set()
+  function rememberLegacyToken(token) {
+    if (legacyTokens.size >= 128)
+      legacyTokens.clear()
+    legacyTokens.add(token)
+  }
   return {
     async verifyIdentity(token) {
       const http = await fixedFetch(IDENTITY_URL, { method: 'GET', headers: { Authorization: `Bearer ${token}` } }, 5000)
-      if ([400, 401, 403].includes(http.status))
+      if ([400, 401, 403].includes(http.status)) {
+        if (allowLegacyCloudBaseAuth !== false) {
+          const legacy = await fixedFetch(LEGACY_IDENTITY_URL, { method: 'GET', headers: { Authorization: `Bearer ${token}` } }, 5000)
+          if ([400, 401, 403].includes(legacy.status))
+            throw new VisionError('LOGIN_REQUIRED')
+          if (!legacy.ok)
+            throw new VisionError('SERVICE_UNAVAILABLE')
+          rememberLegacyToken(token)
+          return verifiedUID(await boundedJSON(legacy, 262_144, 'LOGIN_REQUIRED'))
+        }
         throw new VisionError('LOGIN_REQUIRED')
+      }
       if (!http.ok)
         throw new VisionError('SERVICE_UNAVAILABLE')
+      legacyTokens.delete(token)
       return verifiedUID(await boundedJSON(http, 262_144, 'LOGIN_REQUIRED'))
     },
     async readMembership(token) {
-      const http = await fixedFetch(ACCOUNT_URL, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${token}` },
-      }, 5000)
+      const useLegacy = legacyTokens.has(token)
+      legacyTokens.delete(token)
+      const http = useLegacy
+        ? await fixedFetch(LEGACY_ACCOUNT_URL, {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'getAccount' }),
+          }, 5000)
+        : await fixedFetch(ACCOUNT_URL, {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${token}` },
+          }, 5000)
       if (http.status === 401)
         throw new VisionError('LOGIN_REQUIRED')
       if (!http.ok)
@@ -321,4 +348,4 @@ exports.main = createHandler({
   },
 })
 exports.createHandler = createHandler
-exports._internal = { ACCOUNT_URL, IDENTITY_URL, MAX_JPEG_BYTES, createAdapters, readConfig }
+exports._internal = { ACCOUNT_URL, IDENTITY_URL, LEGACY_ACCOUNT_URL, LEGACY_IDENTITY_URL, MAX_JPEG_BYTES, createAdapters, readConfig }

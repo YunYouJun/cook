@@ -140,14 +140,21 @@ internal fun MembershipScreen(
 
             if (subject != null && canPurchase) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "在浏览器中用当前账号选择月付或年付方案。支付后返回云食册即可核对权益。",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Button(
-                        enabled = !browserBusy && !awaitingCallback && !state.isCheckingMembership,
-                        onClick = { openCheckout() },
-                    ) { Text(if (browserBusy) "正在打开…" else if (currentExpiry != null) "前往续费" else "前往购买会员") }
+                    if (!sessions.supportsWebAccountHandoff && !awaitingCallback && !checkoutApproved) {
+                        Text(
+                            "直接安装版的网页购买入口升级中，请前往云乐坊网站开通或续费会员后点击「核对已购会员」。",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else {
+                        Text(
+                            "在浏览器中用当前账号选择月付或年付方案。支付后返回云食册即可核对权益。",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Button(
+                            enabled = !browserBusy && !awaitingCallback && !state.isCheckingMembership,
+                            onClick = { openCheckout() },
+                        ) { Text(if (browserBusy) "正在打开…" else if (currentExpiry != null) "前往续费" else "前往购买会员") }
+                    }
                     if (awaitingCallback) {
                         if (!checkoutApproved) {
                             Text("若浏览器停留在授权回调页，可以复制该链接，在这里继续。", style = MaterialTheme.typography.bodySmall)

@@ -13,7 +13,7 @@ struct YunlefunSSO {
     static let clientID = "cook-ios"
     static let resource = "https://api.yunle.fun"
     static let callbackHost = "cook.yunyoujun.cn"
-    static let callbackPath = "/auth/callback"
+    static let callbackPath = "/auth/native-callback"
     static let redirectURI = "https://\(callbackHost)\(callbackPath)"
     static let scope = "openid profile email offline_access"
     static let lifetime: TimeInterval = 600
@@ -44,6 +44,7 @@ struct YunlefunSSO {
             URLQueryItem(name: "code_challenge", value: PkceUtils.sha256Base64URL(Data(verifier.utf8))),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "resource", value: Self.resource),
+            URLQueryItem(name: "prompt", value: "login select_account"),
         ]
         return url.url!
     }

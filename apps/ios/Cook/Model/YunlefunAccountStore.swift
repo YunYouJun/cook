@@ -52,7 +52,7 @@ final class YunlefunAccountStore {
         guard let account, let credential, account.id == credential.subject else { return nil }
         return WebsiteSession(subject: account.id, deviceID: credential.deviceID, revision: sessionRevision)
     }
-    var canUseWeChat: Bool { weChat.isAvailable }
+    var canUseWeChat: Bool { service.supportsWeChatAccount && weChat.isAvailable }
     var isAwaitingYunlefunApp: Bool { appAuthorization.isWaiting }
 
     init(service: YunlefunAccountServing? = nil,

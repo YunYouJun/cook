@@ -10,6 +10,7 @@
         "appIDs": ["QT792GAY4C.fun.yunle.cook"],
         "components": [
           { "/": "/auth/wechat/*" },
+          { "/": "/auth/native-callback" },
           { "/": "/auth/callback", "?": { "platform": "native" }, "#": "ylf_sso=*" }
         ]
       }

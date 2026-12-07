@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url)
 const { createHandler, _internal } = require('../cloudfunctions/cook-ai-intent/index.js')
 const { COLLECTION, QuotaError, cleanupExpiredQuota, createQuotaReservation } = require('../cloudfunctions/cook-ai-intent/quota.js')
 
-const { IntentServiceError, ACCOUNT_URL, IDENTITY_URL, MODEL_URL, createAdapters, readConfig, validateIntent } = _internal
+const { IntentServiceError, ACCOUNT_URL, IDENTITY_URL, LEGACY_ACCOUNT_URL, LEGACY_IDENTITY_URL, MODEL_URL, createAdapters, readConfig, validateIntent } = _internal
 
 const NOW = Date.parse('2026-10-29T01:00:00Z')
 const USER_TOKEN = 'fixture-user-token'
@@ -708,7 +708,10 @@ test('weight awareness is accepted only when the trusted contract explicitly off
 
 test('production identity gate rejects anonymous, missing UID, unusable status and redirects without any account or model call', async () => {
   for (const status of [400, 401, 403]) {
-    const network = networkFixture({ [IDENTITY_URL]: () => jsonResponse({ error: 'invalid bearer' }, { status }) })
+    const network = networkFixture(
+      { [IDENTITY_URL]: () => jsonResponse({ error: 'invalid bearer' }, { status }) },
+      { config: { ...CONFIG, allowLegacyCloudBaseAuth: false } },
+    )
     await assertCode(fixture(network).handler, event(), 401, 'LOGIN_REQUIRED')
     assert.equal(network.requests.length, 1)
   }
@@ -949,4 +952,47 @@ test('AppleJWS overseas subscriptions work without CloudBase login and block exp
   assert.equal(expiredCaps.statusCode, 200)
   assert.equal(JSON.parse(expiredCaps.body).enabled, false)
   await assertCode(expiredHandler, { ...event(), headers: appleHeader }, 403, 'MEMBERSHIP_REQUIRED')
+})
+
+test('OIDC tokens skip legacy endpoints while legacy CloudBase tokens fall back until disabled', async () => {
+  const oidcAdapter = networkFixture()
+  const oidcResult = await createHandler({
+    config: CONFIG,
+    contract: CONTRACT,
+    now: () => NOW,
+    ...oidcAdapter,
+    async reserveQuota() {},
+  })(event())
+  assert.equal(oidcResult.statusCode, 200)
+  assert.deepEqual(oidcAdapter.requests.map(r => r.url), [IDENTITY_URL, ACCOUNT_URL, MODEL_URL])
+
+  const legacyAdapter = networkFixture({
+    [IDENTITY_URL]: () => jsonResponse({ error: 'invalid_token' }, { status: 401, url: IDENTITY_URL }),
+    [LEGACY_IDENTITY_URL]: () => jsonResponse({ sub: 'legacy-user', status: 'ACTIVE', is_anonymous: false }, { url: LEGACY_IDENTITY_URL }),
+    [LEGACY_ACCOUNT_URL]: () => jsonResponse({ membership: { isActive: true, expireAt: NOW + 60_000 } }, { url: LEGACY_ACCOUNT_URL }),
+  })
+  const legacyResult = await createHandler({
+    config: CONFIG,
+    contract: CONTRACT,
+    now: () => NOW,
+    ...legacyAdapter,
+    async reserveQuota() {},
+  })(event())
+  assert.equal(legacyResult.statusCode, 200)
+  assert.deepEqual(legacyAdapter.requests.map(r => r.url), [IDENTITY_URL, LEGACY_IDENTITY_URL, LEGACY_ACCOUNT_URL, MODEL_URL])
+
+  const disabledConfig = readConfig({ ...ENV, COOK_ALLOW_LEGACY_CLOUDBASE_AUTH: 'false' })
+  assert.equal(disabledConfig.allowLegacyCloudBaseAuth, false)
+  const disabledAdapter = networkFixture({
+    [IDENTITY_URL]: () => jsonResponse({ error: 'invalid_token' }, { status: 401, url: IDENTITY_URL }),
+    [LEGACY_IDENTITY_URL]: () => { throw new Error('legacy gateway must not be called when disabled') },
+  }, { config: disabledConfig })
+  await assertCode(createHandler({
+    config: disabledConfig,
+    contract: CONTRACT,
+    now: () => NOW,
+    ...disabledAdapter,
+    async reserveQuota() {},
+  }), event(), 401, 'LOGIN_REQUIRED')
+  assert.deepEqual(disabledAdapter.requests.map(r => r.url), [IDENTITY_URL])
 })

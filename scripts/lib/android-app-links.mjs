@@ -12,8 +12,7 @@ const LINK_RELATION = 'delegate_permission/common.handle_all_urls'
 const DYNAMIC_LINK_COMPONENTS = [
   { '/': '/recipes/share', '?': { id: '?*' } },
   { '/': '/recipes/share/', '?': { id: '?*' } },
-  { '/': '/auth/callback', '?': { platform: 'native' }, '#': 'ylf_sso=?*' },
-  { '/': '/auth/callback', '?': { platform: 'native' }, '#': 'cook_handoff=?*' },
+  { '/': '/auth/native-callback' },
   { '/': '*', 'exclude': true },
 ]
 const CERT_FINGERPRINT = /^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/
@@ -22,8 +21,7 @@ const HOSTS = ['cook.yunle.fun', 'cook.yunyoujun.cn']
 const DEVICE_LINKS = [
   ['Recipe share', 'https://cook.yunle.fun/recipes/share/?id=250'],
   ['Recipe share without trailing slash', 'https://cook.yunle.fun/recipes/share?id=250'],
-  ['Native sign-in callback', 'https://cook.yunyoujun.cn/auth/callback?platform=native#ylf_sso=qa'],
-  ['Native account handoff callback', 'https://cook.yunyoujun.cn/auth/callback?platform=native#cook_handoff=qa'],
+  ['Native sign-in callback', 'https://cook.yunyoujun.cn/auth/native-callback?code=qa&state=qa'],
 ]
 const MAIN_ACTIVITY = `${ANDROID_LINKS_PACKAGE}/cn.yunyoujun.cook.MainActivity`
 const MATCH_DEFAULT_ONLY = '65536'

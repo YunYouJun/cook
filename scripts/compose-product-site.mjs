@@ -34,6 +34,7 @@ const legacyRoutes = [
   '/about/me',
   '/about/acknowledgements',
   '/auth/callback',
+  '/auth/native-callback',
 ]
 const protectedPaths = ['_nuxt', 'auth', '.well-known', 'sw.js', 'about']
 const appleAssociationPath = '.well-known/apple-app-site-association'

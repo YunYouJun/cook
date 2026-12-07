@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import vision from '../cloudfunctions/cook-fridge-vision/index.js'
 import quota from '../cloudfunctions/cook-fridge-vision/quota.js'
 
-const { createHandler, _internal: { ACCOUNT_URL, IDENTITY_URL, MAX_JPEG_BYTES, createAdapters, readConfig } } = vision
+const { createHandler, _internal: { ACCOUNT_URL, IDENTITY_URL, LEGACY_ACCOUNT_URL, LEGACY_IDENTITY_URL, MAX_JPEG_BYTES, createAdapters, readConfig } } = vision
 const { VisionError, reserveQuota } = quota
 const qwenURL = 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions'
 const deepSeekURL = 'https://api.deepseek.com/chat/completions'
@@ -447,4 +447,40 @@ test('AppleJWS overseas subscriptions authenticate GET/POST vision requests and 
   })
   assert.equal(rejected.statusCode, 503)
   assert.deepEqual(JSON.parse(rejected.body), { ok: false, code: 'SERVICE_UNAVAILABLE' })
+})
+
+test('fridge vision falls back to legacy CloudBase auth for old tokens unless disabled', async () => {
+  const legacyCalls = []
+  const adapters = createAdapters({ enabled: true, provider: 'deepseek', apiKey: 'test-deepseek-key', allowLegacyCloudBaseAuth: true }, async (url) => {
+    legacyCalls.push(url)
+    if (url === IDENTITY_URL)
+      return Response.json({ error: 'invalid_token' }, { status: 401 })
+    if (url === LEGACY_IDENTITY_URL)
+      return Response.json({ sub: 'legacy-vision-user', status: 'ACTIVE' })
+    if (url === LEGACY_ACCOUNT_URL)
+      return Response.json({ membership: activeMembership })
+    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: '{"ingredients":["番茄"]}' } }] })
+  })
+  const ok = await createHandler({
+    config: { enabled: true, provider: 'deepseek' },
+    ...adapters,
+    async admit() {},
+  })(event({ provider: 'deepseek' }))
+  assert.equal(ok.statusCode, 200)
+  assert.deepEqual(legacyCalls, [IDENTITY_URL, LEGACY_IDENTITY_URL, LEGACY_ACCOUNT_URL, deepSeekURL])
+
+  const blockedCalls = []
+  const blockedAdapters = createAdapters({ enabled: true, provider: 'deepseek', apiKey: 'test-deepseek-key', allowLegacyCloudBaseAuth: false }, async (url) => {
+    blockedCalls.push(url)
+    if (url === IDENTITY_URL)
+      return Response.json({ error: 'invalid_token' }, { status: 401 })
+    throw new Error(`Unexpected fallback call to ${url}`)
+  })
+  const rejected = await createHandler({
+    config: { enabled: true, provider: 'deepseek' },
+    ...blockedAdapters,
+    async admit() {},
+  })(event({ provider: 'deepseek' }))
+  assert.equal(rejected.statusCode, 401)
+  assert.deepEqual(blockedCalls, [IDENTITY_URL])
 })

@@ -59,4 +59,14 @@ describe('auth initialization plugin', () => {
     expect(ready).not.toHaveBeenCalled()
     expect(homeReady).not.toHaveBeenCalled()
   })
+
+  it('skips browser SDK initialization on the dedicated native callback route', async () => {
+    window.history.replaceState({}, '', '/auth/native-callback?code=c1&state=s1')
+    const { default: plugin } = await import('../apps/web/app/plugins/yunlefun-auth.client')
+    plugin.setup()
+
+    expect(initialize).not.toHaveBeenCalled()
+    expect(ready).not.toHaveBeenCalled()
+    expect(homeReady).not.toHaveBeenCalled()
+  })
 })

@@ -67,9 +67,10 @@ describe('native return link clipboard fallback', () => {
 })
 
 describe('native return in Android Chrome', () => {
-  it('keeps the callback fragment in the packaged intent and in its browser fallback', () => {
+  it('keeps the callback query or fragment in the packaged intent and in its browser fallback', () => {
+    const queryCallback = 'https://cook.yunyoujun.cn/auth/native-callback?code=code-1&state=state-1&iss=https%3A%2F%2Fauth.yunle.fun%2Fapi%2Fauth'
     const handoff = `https://cook.yunyoujun.cn/auth/callback?platform=native#cook_handoff=${'A'.repeat(43)}.${'B'.repeat(43)}`
-    for (const link of [callback, handoff]) {
+    for (const link of [callback, handoff, queryCallback]) {
       expect(cookAndroidIntentUrl(link)).toBe(
         `intent:${link.slice(6)}#Intent;scheme=https;package=fun.yunle.cook;S.browser_fallback_url=${encodeURIComponent(link)};end`,
       )

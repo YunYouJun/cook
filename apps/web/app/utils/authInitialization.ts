@@ -20,24 +20,57 @@ export function isAuthCallbackUrl(href: string) {
 
 export function isNativeAuthCallbackUrl(href: string) {
   const url = new URL(href, 'https://cook.invalid')
-  return isAuthCallbackUrl(url.href) && url.searchParams.get('platform') === 'native'
+  const pathname = url.pathname.replace(/\/+$/, '')
+  if (pathname === '/auth/native-callback')
+    return true
+  return pathname === '/auth/callback' && url.searchParams.get('platform') === 'native'
 }
 
 export function nativeReturnUrl(href: string): string | undefined {
-  const prefix = 'https://cook.yunyoujun.cn/auth/callback?platform=native#'
-  if (!href.startsWith(prefix) || href.length >= prefix.length + 4096 || href.trim() !== href)
+  if (!href || href.length >= 4200 || /\s/.test(href) || href.trim() !== href)
     return
 
-  const fragment = href.slice(prefix.length)
-  if (/^cook_handoff=[\w-]{43}\.[\w-]{43}$/.test(fragment)
-    || /^ylf_sso=[\w-]+$/.test(fragment)) {
-    return href
+  const legacyPrefix = 'https://cook.yunyoujun.cn/auth/callback?platform=native#'
+  if (href.startsWith(legacyPrefix)) {
+    if (href.length >= legacyPrefix.length + 4096)
+      return
+    const fragment = href.slice(legacyPrefix.length)
+    if (/^cook_handoff=[\w-]{43}\.[\w-]{43}$/.test(fragment)
+      || /^ylf_sso=[\w-]+$/.test(fragment)) {
+      return href
+    }
+    return
   }
+
+  let parsed: URL
+  try {
+    parsed = new URL(href)
+  }
+  catch {
+    return
+  }
+  if (parsed.origin !== 'https://cook.yunyoujun.cn'
+    || parsed.username || parsed.password
+    || parsed.pathname !== '/auth/native-callback') {
+    return
+  }
+  if (parsed.hash) {
+    if (parsed.search)
+      return
+    const fragment = parsed.hash.slice(1)
+    if (/^cook_handoff=[\w-]{43}\.[\w-]{43}$/.test(fragment) && fragment.length < 4096)
+      return href
+    return
+  }
+  if (parsed.searchParams.has('code') || parsed.searchParams.has('error'))
+    return href
 }
 
 /** Leave the first paint to the recipe UI; authorization callbacks stay immediate. */
 export function scheduleAuthInitialization(options: AuthInitializationOptions) {
   const { initialize, onReady, scheduler } = options
+  if (new URL(options.href, 'https://cook.invalid').pathname.replace(/\/+$/, '') === '/auth/native-callback')
+    return () => {}
   if (isAuthCallbackUrl(options.href)) {
     initialize()
     return () => {}

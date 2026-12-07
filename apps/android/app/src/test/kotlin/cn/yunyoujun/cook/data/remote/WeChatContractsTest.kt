@@ -99,12 +99,23 @@ class WeChatContractsTest {
 
         val unusedTransport = Transport()
         val offlineService = YunlefunAccountService(unusedTransport)
+        assertFalse(offlineService.supportsWeChatAccount)
+        assertFalse(offlineService.supportsWebAccountHandoff)
         assertFalse(offlineService.supportsAccountWebHandoff())
         assertTrue(runCatching { offlineService.approveAccountWebHandoff(emptyMap(), credential) }.exceptionOrNull() is YunlefunAccountException.Unavailable)
         assertTrue(runCatching { offlineService.signInWithWeChat("code", "dev") }.exceptionOrNull() is WeChatAccountException)
         assertTrue(runCatching { offlineService.bindWeChat("code", credential) }.exceptionOrNull() is WeChatAccountException)
         assertTrue(runCatching { offlineService.sendWeChatSignupSms("13900000000", null, "dev") }.exceptionOrNull() is WeChatAccountException)
         assertTrue(unusedTransport.requests.isEmpty())
+
+        val revoke405Service = YunlefunAccountService(
+            Transport(
+                HttpResponsePayload(404, """{"error":"not_found"}"""),
+                HttpResponsePayload(405, """{"error":"method_not_allowed"}"""),
+            ),
+        )
+        revoke405Service.signOut(credential)
+        revoke405Service.signOut(credential)
     }
 
     @Test

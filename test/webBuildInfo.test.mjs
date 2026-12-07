@@ -145,10 +145,9 @@ test('device App Links verification checks the two verified domains and resolves
   assert.deepEqual(resolved, [
     '\'https://cook.yunle.fun/recipes/share/?id=250\'',
     '\'https://cook.yunle.fun/recipes/share?id=250\'',
-    '\'https://cook.yunyoujun.cn/auth/callback?platform=native#ylf_sso=qa\'',
-    '\'https://cook.yunyoujun.cn/auth/callback?platform=native#cook_handoff=qa\'',
+    '\'https://cook.yunyoujun.cn/auth/native-callback?code=qa&state=qa\'',
   ])
-  assert.equal(results.length, 6)
+  assert.equal(results.length, 5)
   assert.ok(results.every(result => result.ok))
 })
 
@@ -173,7 +172,7 @@ test('manual selection cannot pass device verification and a verified domain can
       return 'priority=0 preferredOrder=0 match=0x0 isDefault=false\ncom.android.chrome/com.google.android.apps.chrome.Main\n'
     },
   })
-  assert.deepEqual(results.map(result => result.ok), [false, true, false, false, false, false, false])
+  assert.deepEqual(results.map(result => result.ok), [false, true, false, false, false, false])
   assert.match(results[0].message, /got approved/)
   assert.match(results[2].message, /Open supported links is disabled/)
   assert.match(results[3].message, /com\.android\.chrome/)
@@ -298,8 +297,7 @@ test('Android App Links are generated only from explicitly supplied release fing
           dynamic_app_link_components: [
             { '/': '/recipes/share', '?': { id: '?*' } },
             { '/': '/recipes/share/', '?': { id: '?*' } },
-            { '/': '/auth/callback', '?': { platform: 'native' }, '#': 'ylf_sso=?*' },
-            { '/': '/auth/callback', '?': { platform: 'native' }, '#': 'cook_handoff=?*' },
+            { '/': '/auth/native-callback' },
             { '/': '*', 'exclude': true },
           ],
         },

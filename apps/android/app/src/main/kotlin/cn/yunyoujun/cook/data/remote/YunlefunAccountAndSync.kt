@@ -114,6 +114,7 @@ class YunlefunSSO(
             "code_challenge" to challenge,
             "code_challenge_method" to "S256",
             "resource" to RESOURCE,
+            "prompt" to "login select_account",
         ).joinToString("&") { (k, v) ->
             "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
         }
@@ -186,7 +187,8 @@ class YunlefunSSO(
         const val CLIENT_ID = "cook-android"
         const val RESOURCE = "https://api.yunle.fun"
         internal const val CALLBACK_HOST = "cook.yunyoujun.cn"
-        internal const val CALLBACK_PATH = "/auth/callback"
+        internal const val CALLBACK_PATH = "/auth/native-callback"
+        private const val LEGACY_WEB_CALLBACK_PATH = "/auth/callback"
         const val REDIRECT_URI = "https://$CALLBACK_HOST$CALLBACK_PATH"
         const val SCOPE = "openid profile email offline_access"
         const val LIFETIME_MS = 600_000L
@@ -236,9 +238,15 @@ class YunlefunSSO(
         }
 
         internal fun callbackTarget(rawUrl: String): CallbackTarget? {
-            if (!isCallback(rawUrl)) return null
-            val url = runCatching { URI(rawUrl) }.getOrNull() ?: return null
-            val targetsNative = url.rawQuery?.split('&')?.any { item ->
+            if (isCallback(rawUrl)) return CallbackTarget.NATIVE
+            val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return null
+            val isLegacyPath = uri.scheme.equals("https", ignoreCase = true) &&
+                uri.host.equals(CALLBACK_HOST, ignoreCase = true) &&
+                uri.rawUserInfo == null &&
+                uri.port in listOf(-1, 443) &&
+                uri.rawPath == LEGACY_WEB_CALLBACK_PATH
+            if (!isLegacyPath) return null
+            val targetsNative = uri.rawQuery?.split('&')?.any { item ->
                 decodeQueryComponent(item.substringBefore('=')) == "platform" &&
                     decodeQueryComponent(item.substringAfter('=', "")) == "native"
             } == true
@@ -311,9 +319,11 @@ data class YunlefunCredential(
  * 仅访问固定 OAuth 2.1 HTTPS 端点（`auth.yunle.fun`），不接收重定向，不共享 Cookie，也不记录凭据。
  * 对齐 iOS `YunlefunAccountService.swift`。
  */
-class YunlefunAccountService(
+open class YunlefunAccountService(
     private val transport: HttpTransport = IsolatedHttpPostTransport,
 ) {
+    open val supportsWeChatAccount: Boolean = false
+    open val supportsWebAccountHandoff: Boolean = false
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun signIn(fields: Map<String, String>, deviceID: String): YunlefunCredential =
@@ -388,10 +398,11 @@ class YunlefunAccountService(
                 "client_id" to YunlefunSSO.CLIENT_ID,
             ),
             credential = credential,
+            allowedStatusCodes = setOf(404, 405),
         )
     }
 
-    suspend fun supportsAccountWebHandoff(): Boolean = false
+    suspend fun supportsAccountWebHandoff(): Boolean = supportsWebAccountHandoff
 
     suspend fun approveAccountWebHandoff(fields: Map<String, String>, credential: YunlefunCredential) {
         throw YunlefunAccountException.Unavailable(retryable = false)
@@ -453,6 +464,7 @@ class YunlefunAccountService(
         formFields: Map<String, String>? = null,
         credential: YunlefunCredential? = null,
         deviceID: String? = null,
+        allowedStatusCodes: Set<Int> = emptySet(),
     ): String {
         val headers = LinkedHashMap<String, String>()
         (deviceID ?: credential?.deviceID)?.let { headers["x-device-id"] = it }
@@ -477,7 +489,7 @@ class YunlefunAccountService(
             throw YunlefunAccountException.Unavailable(retryable = true)
         }
 
-        if (response.statusCode !in 200..299) {
+        if (response.statusCode !in 200..299 && response.statusCode !in allowedStatusCodes) {
             val failure = runCatching { Json.parseToJsonElement(response.bodyText).jsonObject }.getOrNull()
             val errCode = (failure?.get("error") as? JsonPrimitive)?.takeIf { it.isString }?.content
             if (response.statusCode == 401 || errCode in setOf(
@@ -1202,6 +1214,8 @@ class YunlefunSessionManager(
     private var appSignInExpiry: Job? = null
     private val _state = MutableStateFlow(AccountSyncUiState())
     val state: StateFlow<AccountSyncUiState> = _state.asStateFlow()
+    val supportsWeChatAccount: Boolean get() = accountService.supportsWeChatAccount
+    val supportsWebAccountHandoff: Boolean get() = accountService.supportsWebAccountHandoff
 
     init {
         restoreSavedSession()

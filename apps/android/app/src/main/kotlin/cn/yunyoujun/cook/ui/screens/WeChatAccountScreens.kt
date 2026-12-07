@@ -81,7 +81,7 @@ internal fun WeChatAccountActions(
     revision: Long,
     onOpenSignup: () -> Unit,
 ) {
-    if (!authorization.isEnabled) return
+    if (!authorization.isEnabled || !sessions.supportsWeChatAccount) return
     val available = rememberWeChatAvailability(authorization)
     var consent by remember(revision) { mutableStateOf(false) }
     LaunchedEffect(available) {
@@ -145,7 +145,7 @@ internal fun WeChatAccountActions(
 internal fun WeChatSignupScreen(container: AppContainer, onBack: () -> Unit) {
     val state by container.yunlefunSessionManager.state.collectAsState()
     val authorization = container.weChatAuthorization
-    val enabled = BuildConfig.COOK_WECHAT_SIGNUP_ENABLED
+    val enabled = BuildConfig.COOK_WECHAT_SIGNUP_ENABLED && container.yunlefunSessionManager.supportsWeChatAccount
     val weChatAvailable = rememberWeChatAvailability(authorization)
     LaunchedEffect(enabled, state.credential?.subject) {
         if (!enabled || state.credential != null) onBack()

@@ -105,6 +105,7 @@ test('Apple associated domains advertise the links handled on each production ho
       appIDs: [appID],
       components: [
         { '/': '/auth/wechat/*' },
+        { '/': '/auth/native-callback' },
         { '/': '/auth/callback', '?': { platform: 'native' }, '#': 'ylf_sso=*' },
       ],
     }])
@@ -201,7 +202,7 @@ test('only composed marketing aliases navigate to fixed destinations through com
 
 test('root configuration protects callbacks without redirecting them or the submitted about page', () => {
   const config = JSON.parse(readFileSync(new URL('../edgeone.json', import.meta.url), 'utf8'))
-  for (const source of ['/auth/wechat/*', '/auth/callback', '/auth/callback/*']) {
+  for (const source of ['/auth/wechat/*', '/auth/callback', '/auth/callback/*', '/auth/native-callback', '/auth/native-callback/*']) {
     const headers = config.headers.find(rule => rule.source === source)?.headers ?? []
     assert.ok(headers.some(header => header.key === 'Cache-Control' && header.value === 'no-store'), source)
     assert.ok(headers.some(header => header.key === 'Referrer-Policy' && header.value === 'no-referrer'), source)
@@ -236,6 +237,7 @@ test('root app shell supplies compatibility routes when no 200 shell or callback
     composeProductSite(root)
     assert.equal(read('dist-site/home/index.html'), inputs['dist/index.html'])
     assert.equal(read('dist-site/auth/callback/index.html'), inputs['dist/index.html'])
+    assert.equal(read('dist-site/auth/native-callback/index.html'), inputs['dist/index.html'])
   }, ['dist/200.html', 'dist/auth/callback/'])
 })
 

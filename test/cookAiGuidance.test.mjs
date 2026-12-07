@@ -12,6 +12,8 @@ const intentModule = require('../cloudfunctions/cook-ai-intent/index.js')
 const {
   ACCOUNT_URL,
   IDENTITY_URL,
+  LEGACY_ACCOUNT_URL,
+  LEGACY_IDENTITY_URL,
   MODEL_URL,
   GuidanceServiceError,
   createAdapters,
@@ -483,4 +485,47 @@ test('compatibleVersions serves unchanged recipes for distributed builds while e
     const broken = fixture({ snapshot: multiSnapshot, compatibleVersions: invalidCompat }).handler
     await assertCode(broken, event(input()), 503, 'GUIDANCE_NOT_DEPLOYED')
   }
+})
+
+test('OIDC tokens skip legacy endpoints while legacy CloudBase tokens fall back until disabled', async () => {
+  const oidcAdapter = networkAdapter()
+  const oidcResult = await guidanceModule.createHandler({
+    config: CONFIG,
+    snapshot: SNAPSHOT,
+    now: () => NOW,
+    ...oidcAdapter,
+    async reserveQuota() {},
+  })(event())
+  assert.equal(oidcResult.statusCode, 200)
+  assert.deepEqual(oidcAdapter.requests.map(r => r.url), [IDENTITY_URL, ACCOUNT_URL, MODEL_URL])
+
+  const legacyAdapter = networkAdapter({
+    [IDENTITY_URL]: () => jsonResponse({ error: 'invalid_token' }, { status: 401, url: IDENTITY_URL }),
+    [LEGACY_IDENTITY_URL]: () => jsonResponse({ sub: 'legacy-user', status: 'ACTIVE', is_anonymous: false }, { url: LEGACY_IDENTITY_URL }),
+    [LEGACY_ACCOUNT_URL]: () => jsonResponse({ membership: { isActive: true, expireAt: NOW + 60_000 } }, { url: LEGACY_ACCOUNT_URL }),
+  })
+  const legacyResult = await guidanceModule.createHandler({
+    config: CONFIG,
+    snapshot: SNAPSHOT,
+    now: () => NOW,
+    ...legacyAdapter,
+    async reserveQuota() {},
+  })(event())
+  assert.equal(legacyResult.statusCode, 200)
+  assert.deepEqual(legacyAdapter.requests.map(r => r.url), [IDENTITY_URL, LEGACY_IDENTITY_URL, LEGACY_ACCOUNT_URL, MODEL_URL])
+
+  const disabledConfig = readConfig({ ...ENV, COOK_ALLOW_LEGACY_CLOUDBASE_AUTH: 'false' })
+  assert.equal(disabledConfig.allowLegacyCloudBaseAuth, false)
+  const disabledAdapter = networkAdapter({
+    [IDENTITY_URL]: () => jsonResponse({ error: 'invalid_token' }, { status: 401, url: IDENTITY_URL }),
+    [LEGACY_IDENTITY_URL]: () => { throw new Error('legacy gateway must not be called when disabled') },
+  }, disabledConfig)
+  await assertCode(guidanceModule.createHandler({
+    config: disabledConfig,
+    snapshot: SNAPSHOT,
+    now: () => NOW,
+    ...disabledAdapter,
+    async reserveQuota() {},
+  }), event(), 401, 'LOGIN_REQUIRED')
+  assert.deepEqual(disabledAdapter.requests.map(r => r.url), [IDENTITY_URL])
 })

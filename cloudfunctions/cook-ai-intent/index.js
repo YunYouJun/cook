@@ -6,6 +6,8 @@ const { QuotaError, cleanupExpiredQuota, createQuotaReservation } = require('./q
 const ENV_ID = 'yunlefun-8g7ybcxc7345c490'
 const IDENTITY_URL = 'https://auth.yunle.fun/api/auth/oauth2/userinfo'
 const ACCOUNT_URL = 'https://api.yunle.fun/v1/account/me'
+const LEGACY_IDENTITY_URL = `https://${ENV_ID}.api.tcloudbasegateway.com/auth/v1/user/me`
+const LEGACY_ACCOUNT_URL = `https://${ENV_ID}.api.tcloudbasegateway.com/v1/functions/account-api`
 const MODEL_URL = 'https://api.deepseek.com/chat/completions'
 const MODEL_TIMEOUT_MS = 20_000
 const MAX_BODY_BYTES = 8192
@@ -67,6 +69,7 @@ function readConfig(env = process.env) {
     && userDailyLimit !== null && userMinuteLimit !== null && dailyRequestBudget !== null
   return {
     enabled: env.COOK_AI_ENABLED === 'true' && configured,
+    allowLegacyCloudBaseAuth: env.COOK_ALLOW_LEGACY_CLOUDBASE_AUTH !== 'false',
     provider,
     model,
     apiKey,
@@ -255,20 +258,46 @@ function createAdapters({ fetchImpl = globalThis.fetch, getModel = getCloudBaseM
     }
   }
 
+  const legacyTokens = new Set()
+  function rememberLegacyToken(token) {
+    if (legacyTokens.size >= 128)
+      legacyTokens.clear()
+    legacyTokens.add(token)
+  }
+
   return {
     async verifyIdentity(token) {
       const http = await fixedFetch(IDENTITY_URL, { method: 'GET', headers: { Authorization: `Bearer ${token}` } }, 5000, 'LOGIN_REQUIRED')
-      if (http.status === 400 || http.status === 401 || http.status === 403)
+      if (http.status === 400 || http.status === 401 || http.status === 403) {
+        if (config?.allowLegacyCloudBaseAuth !== false) {
+          const legacy = await fixedFetch(LEGACY_IDENTITY_URL, { method: 'GET', headers: { Authorization: `Bearer ${token}` } }, 5000, 'LOGIN_REQUIRED')
+          if (legacy.status === 400 || legacy.status === 401 || legacy.status === 403)
+            throw new IntentServiceError('LOGIN_REQUIRED')
+          if (!legacy.ok)
+            throw new IntentServiceError('SERVICE_UNAVAILABLE')
+          rememberLegacyToken(token)
+          return { ...verifiedIdentity(await boundedJson(legacy, 262_144, 'LOGIN_REQUIRED')), authProvider: 'cloudbase' }
+        }
         throw new IntentServiceError('LOGIN_REQUIRED')
+      }
       if (!http.ok)
         throw new IntentServiceError('SERVICE_UNAVAILABLE')
-      return verifiedIdentity(await boundedJson(http, 262_144, 'LOGIN_REQUIRED'))
+      legacyTokens.delete(token)
+      return { ...verifiedIdentity(await boundedJson(http, 262_144, 'LOGIN_REQUIRED')), authProvider: 'oidc' }
     },
-    async readMembership(token) {
-      const http = await fixedFetch(ACCOUNT_URL, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${token}` },
-      }, 5000, 'ACCOUNT_UNAVAILABLE')
+    async readMembership(token, authProvider) {
+      const useLegacy = authProvider === 'cloudbase' || (!authProvider && legacyTokens.has(token))
+      legacyTokens.delete(token)
+      const http = useLegacy
+        ? await fixedFetch(LEGACY_ACCOUNT_URL, {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'getAccount' }),
+          }, 5000, 'ACCOUNT_UNAVAILABLE')
+        : await fixedFetch(ACCOUNT_URL, {
+            method: 'GET',
+            headers: { Authorization: `Bearer ${token}` },
+          }, 5000, 'ACCOUNT_UNAVAILABLE')
       if (http.status === 401)
         throw new IntentServiceError('LOGIN_REQUIRED')
       if (!http.ok)
@@ -355,7 +384,7 @@ function createHandler({ verifyIdentity, readMembership, verifyAppleJWS, reserve
         identity = await verifyIdentity(auth.token)
         if (!identity || typeof identity.uid !== 'string' || !identity.uid)
           throw new IntentServiceError('LOGIN_REQUIRED')
-        membership = await readMembership(auth.token)
+        membership = await readMembership(auth.token, identity.authProvider)
       }
       const currentTime = now()
       const active = membership?.isActive === true && Number.isSafeInteger(membership.expireAt) && membership.expireAt > currentTime
@@ -463,4 +492,4 @@ async function main(event) {
 
 exports.main = main
 exports.createHandler = createHandler
-exports._internal = { ACCOUNT_URL, ENV_ID, IDENTITY_URL, MODEL_URL, IntentServiceError, createAdapters, readConfig, validContract, validateIntent }
+exports._internal = { ACCOUNT_URL, ENV_ID, IDENTITY_URL, LEGACY_ACCOUNT_URL, LEGACY_IDENTITY_URL, MODEL_URL, IntentServiceError, createAdapters, readConfig, validContract, validateIntent }

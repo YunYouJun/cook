@@ -176,7 +176,7 @@ export default defineNuxtConfig({
     },
     prerender: {
       crawlLinks: false,
-      routes: ['/', '/home', '/library', '/apps', '/my', '/catalog', '/recipes/favorites', '/recipes/history', '/recipes/share', '/random', '/help', '/feedback', '/user', '/404', '/settings', '/auth/callback'],
+      routes: ['/', '/home', '/library', '/apps', '/my', '/catalog', '/recipes/favorites', '/recipes/history', '/recipes/share', '/random', '/help', '/feedback', '/user', '/404', '/settings', '/auth/callback', '/auth/native-callback'],
       ignore: ['/hi'],
     },
   },
