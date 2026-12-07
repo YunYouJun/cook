@@ -1,6 +1,7 @@
 import CookCore
 import CoreFoundation
 import Foundation
+import YunleAuth
 
 enum MembershipPlan: String, CaseIterable, Identifiable {
     case month, year, subscriptionMonth, subscriptionYear
@@ -45,11 +46,7 @@ enum MembershipServiceFailure: Error { case unavailable, invalidResponse, notRea
         self.environment = environment ?? (Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" ? .sandbox : .production)
         if let transport { self.transport = transport }
         else {
-            let config = URLSessionConfiguration.ephemeral
-            config.httpShouldSetCookies = false; config.httpCookieStorage = nil
-            config.urlCredentialStorage = nil; config.urlCache = nil
-            config.timeoutIntervalForRequest = 20; config.timeoutIntervalForResource = 30
-            let session = URLSession(configuration: config, delegate: MembershipRedirectPolicy(), delegateQueue: nil)
+            let session = SharedAuthHttpSession.ephemeral
             self.transport = { try await session.data(for: $0) }
         }
     }
@@ -154,9 +151,4 @@ enum MembershipServiceFailure: Error { case unavailable, invalidResponse, notRea
               body["code"] == nil else { throw MembershipServiceFailure.unavailable }
         return body
     }
-}
-
-private final class MembershipRedirectPolicy: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
 }

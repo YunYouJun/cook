@@ -61,14 +61,13 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import `fun`.yunle.auth.PkceUtils
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URLEncoder
 import java.net.UnknownHostException
 import java.security.MessageDigest
-import java.security.SecureRandom
-import java.util.Base64
 import java.util.UUID
 import javax.net.ssl.SSLException
 import kotlin.coroutines.coroutineContext
@@ -198,7 +197,6 @@ class YunlefunSSO(
         private val ALLOWED_FRAGMENT_KEYS = setOf("nonce", "iss", "ok", "code", "reason")
         private val CODE_REGEX = Regex("^[A-Za-z0-9_-]{43}$")
         private val BASE64URL_REGEX = Regex("^[A-Za-z0-9_-]+$")
-        private val secureRandom = SecureRandom()
 
         fun isCallback(rawUrl: String): Boolean {
             val withoutFragment = rawUrl.substringBefore('#')
@@ -222,24 +220,13 @@ class YunlefunSSO(
             return if (targetsNative) CallbackTarget.NATIVE else CallbackTarget.WEB
         }
 
-        fun randomToken(): String {
-            val bytes = ByteArray(32)
-            secureRandom.nextBytes(bytes)
-            return encodeBase64Url(bytes)
-        }
+        fun randomToken(): String = PkceUtils.generateRandomToken(32)
 
-        fun sha256Base64Url(bytes: ByteArray): String {
-            val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-            return encodeBase64Url(digest)
-        }
+        fun sha256Base64Url(bytes: ByteArray): String = PkceUtils.sha256Base64Url(bytes)
 
-        fun encodeBase64Url(bytes: ByteArray): String =
-            Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+        fun encodeBase64Url(bytes: ByteArray): String = PkceUtils.encodeBase64Url(bytes)
 
-        fun decodeBase64Url(value: String): ByteArray? {
-            if (value.isEmpty() || !BASE64URL_REGEX.matches(value)) return null
-            return runCatching { Base64.getUrlDecoder().decode(value) }.getOrNull()
-        }
+        fun decodeBase64Url(value: String): ByteArray? = PkceUtils.decodeBase64Url(value)
     }
 }
 

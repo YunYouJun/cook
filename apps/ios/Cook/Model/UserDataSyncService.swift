@@ -1,6 +1,7 @@
 import CookCore
 import CryptoKit
 import Foundation
+import YunleAuth
 
 enum UserDataSyncFailure: LocalizedError, Equatable {
     case loginRequired, accessTokenRejected, membershipRequired, unavailable, invalidResponse, localStorage
@@ -25,22 +26,12 @@ protocol UserDataSyncServing {
 struct UserDataSyncService: UserDataSyncServing {
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
     nonisolated static let endpoint = URL(string: "https://api.yunle.fun/cook-user-data")!
-    private static let defaultSession: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.httpShouldSetCookies = false
-        config.httpCookieStorage = nil
-        config.urlCredentialStorage = nil
-        config.urlCache = nil
-        config.timeoutIntervalForRequest = 20
-        config.timeoutIntervalForResource = 30
-        return URLSession(configuration: config, delegate: UserDataRedirectPolicy(), delegateQueue: nil)
-    }()
     private let transport: Transport
 
     init(transport: Transport? = nil) {
         if let transport { self.transport = transport }
         else {
-            let session = Self.defaultSession
+            let session = SharedAuthHttpSession.ephemeral
             self.transport = { try await session.data(for: $0) }
         }
     }
@@ -92,9 +83,4 @@ struct UserDataSyncService: UserDataSyncServing {
         guard body["protocolVersion"] as? Int == 2 else { throw UserDataSyncFailure.invalidResponse }
         return body
     }
-}
-
-private final class UserDataRedirectPolicy: NSObject, URLSessionTaskDelegate, Sendable {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
 }

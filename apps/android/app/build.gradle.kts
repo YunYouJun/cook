@@ -487,6 +487,7 @@ androidComponents {
 
 dependencies {
     implementation(project(":core"))
+    implementation("fun.yunle:auth:0.2.0")
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.customview)
