@@ -186,7 +186,11 @@ export function registerUserDataRoutes(app: Hono, options: UserDataRoutesOptions
       return c.json({ ok: false, code: 'LOGIN_REQUIRED' }, statusForCode('LOGIN_REQUIRED', restMode))
     if (error instanceof UpstreamUnavailableError)
       return c.json({ ok: false, code: 'INTERNAL_ERROR' }, statusForCode('INTERNAL_ERROR', restMode))
-    console.error('[cook-user-data]', 'request_failed')
+    console.error(JSON.stringify({
+      level: 'error',
+      event: 'cook_user_data.request_failed',
+      code: 'INTERNAL_ERROR',
+    }))
     return c.json({ ok: false, code: 'INTERNAL_ERROR' }, statusForCode('INTERNAL_ERROR', restMode))
   }
 

@@ -114,14 +114,18 @@ export async function startCookServer(env: Record<string, string | undefined> = 
 const isEntrypoint = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
 if (isEntrypoint) {
   startCookServer().then((handle) => {
-    console.warn(`[cook-server] listening on :${handle.port}`)
+    process.stdout.write(`${JSON.stringify({ level: 'info', event: 'cook_api.listening', port: handle.port })}\n`)
     const shutdown = () => {
       handle.close().then(() => process.exit(0)).catch(() => process.exit(1))
     }
     process.once('SIGTERM', shutdown)
     process.once('SIGINT', shutdown)
   }).catch((error) => {
-    console.error('[cook-server] startup failed:', error)
+    console.error(JSON.stringify({
+      level: 'fatal',
+      event: 'cook_api.startup_failed',
+      message: error instanceof Error ? error.message : String(error),
+    }))
     process.exit(1)
   })
 }

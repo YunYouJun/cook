@@ -492,4 +492,71 @@ describe('cook-server canonical routes & implementation', () => {
     expect(blockedRes.status).toBe(401)
     expect(await blockedRes.json()).toEqual({ ok: false, code: 'LOGIN_REQUIRED' })
   })
+
+  it('logs 401 AI auth failures as structured warn JSON and 5xx upstream failures as structured error JSON', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const app = createCookServerApp({
+        env: {
+          COOK_AI_ENABLED: 'true',
+          COOK_AI_QUOTA_SALT: QUOTA_SALT,
+        },
+        intentConfig: {
+          enabled: true,
+          provider: 'deepseek',
+          model: 'deepseek-flash',
+          apiKey: 'test-key',
+          quotaSalt: QUOTA_SALT,
+          userDailyLimit: 5,
+          userMinuteLimit: 5,
+          dailyRequestBudget: 50,
+        },
+        authDeps: {
+          fetchImpl: (async () => new Response('upstream down', { status: 503 })) as unknown as typeof fetch,
+        },
+      })
+
+      const validBody = JSON.stringify({
+        schemaVersion: intentContract.schemaVersion,
+        policyVersion: intentContract.policyVersion,
+        dataVersion: intentContract.dataVersion,
+        text: '想吃点清淡的',
+      })
+
+      const unauthRes = await app.request('/v1/cook/ai/intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: validBody,
+      })
+      expect(unauthRes.status).toBe(401)
+      expect(errorSpy).not.toHaveBeenCalled()
+      expect(warnSpy).toHaveBeenCalledTimes(1)
+      expect(JSON.parse(String(warnSpy.mock.calls[0]?.[0]))).toMatchObject({
+        level: 'warn',
+        event: 'cook_ai_intent.failure',
+        code: 'LOGIN_REQUIRED',
+      })
+
+      const upstreamRes = await app.request('/v1/cook/ai/intent', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer upstream-check-token',
+        },
+        body: validBody,
+      })
+      expect(upstreamRes.status).toBe(503)
+      expect(errorSpy).toHaveBeenCalledTimes(1)
+      expect(JSON.parse(String(errorSpy.mock.calls[0]?.[0]))).toMatchObject({
+        level: 'error',
+        event: 'cook_ai_intent.failure',
+        code: 'SERVICE_UNAVAILABLE',
+      })
+    }
+    finally {
+      warnSpy.mockRestore()
+      errorSpy.mockRestore()
+    }
+  })
 })

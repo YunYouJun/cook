@@ -102,6 +102,25 @@ function sendLambdaResult(c: Context, result: LambdaHttpResult): Response {
   return c.body(result.body, status, headers)
 }
 
+const AI_SERVER_ERROR_CODES = new Set([
+  'SERVICE_UNAVAILABLE',
+  'GUIDANCE_NOT_DEPLOYED',
+  'INVALID_MODEL_RESPONSE',
+  'MODEL_TIMEOUT',
+  'INTERNAL_ERROR',
+])
+
+function logAiFailure(route: 'cook_ai_intent' | 'cook_ai_guidance', code: string, diagnostic: string): void {
+  const level = AI_SERVER_ERROR_CODES.has(code) ? 'error' : 'warn'
+  const log = level === 'error' ? console.error : console.warn
+  log(JSON.stringify({
+    level,
+    event: `${route}.failure`,
+    code,
+    diagnostic,
+  }))
+}
+
 function tryRequireOptional<T>(relativePath: string): T | null {
   try {
     return requireCloudfunction<T>(relativePath)
@@ -237,7 +256,7 @@ export function registerAiRoutes(app: Hono, options: AiRoutesOptions): void {
     contract: intentContract,
     compatibleContracts: intentCompatibleContracts,
     now,
-    logFailure: (code: string, diagnostic: string) => console.warn('[cook-ai-intent]', code, diagnostic),
+    logFailure: (code: string, diagnostic: string) => logAiFailure('cook_ai_intent', code, diagnostic),
     reserveQuota: makeQuotaReserver('ai_quota', intentConfig, IntentQuotaError),
   })
 
@@ -258,7 +277,7 @@ export function registerAiRoutes(app: Hono, options: AiRoutesOptions): void {
     snapshot: guidanceSnapshot,
     compatibleVersions: guidanceCompatibleVersions,
     now,
-    logFailure: (code: string, diagnostic: string) => console.warn('[cook-ai-guidance]', code, diagnostic),
+    logFailure: (code: string, diagnostic: string) => logAiFailure('cook_ai_guidance', code, diagnostic),
     reserveQuota: makeQuotaReserver('ai_quota', guidanceConfig, GuidanceQuotaError),
   })
 
