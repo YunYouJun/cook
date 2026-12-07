@@ -484,3 +484,30 @@ test('fridge vision falls back to legacy CloudBase auth for old tokens unless di
   assert.equal(rejected.statusCode, 401)
   assert.deepEqual(blockedCalls, [IDENTITY_URL])
 })
+
+test('fridge vision keeps concurrent same-token legacy and OIDC requests isolated', async () => {
+  const sameTokenAdapters = createAdapters({ enabled: true, provider: 'deepseek', apiKey: 'test-deepseek-key', allowLegacyCloudBaseAuth: true }, async (url) => {
+    if (url === IDENTITY_URL) {
+      await new Promise(resolve => setTimeout(resolve, 10))
+      return Response.json({ error: 'invalid_token' }, { status: 401 })
+    }
+    if (url === LEGACY_IDENTITY_URL)
+      return Response.json({ sub: 'legacy-concurrent-user', status: 'ACTIVE' })
+    if (url === LEGACY_ACCOUNT_URL)
+      return Response.json({ membership: activeMembership })
+    if (url === ACCOUNT_URL)
+      throw new Error('concurrent legacy token must not be routed to OIDC ACCOUNT_URL')
+    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: '{"ingredients":["鸡蛋"]}' } }] })
+  })
+  const handler = createHandler({
+    config: { enabled: true, provider: 'deepseek' },
+    ...sameTokenAdapters,
+    async admit() {},
+  })
+  const [first, second] = await Promise.all([
+    handler(event({ provider: 'deepseek' })),
+    handler(event({ provider: 'deepseek' })),
+  ])
+  assert.equal(first.statusCode, 200)
+  assert.equal(second.statusCode, 200)
+})

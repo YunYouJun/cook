@@ -9,6 +9,7 @@
 
 const { Buffer } = require('node:buffer')
 const { createHash } = require('node:crypto')
+const process = require('node:process')
 const { membershipAccessExpiry } = require('./membership-access')
 const { normalizeUserData, mergeUserData } = require('./user-data.cjs')
 
@@ -131,15 +132,21 @@ async function boundedJson(http, maximum) {
         return null
       chunks.push(Buffer.from(value))
     }
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
-  }
-  catch {
-    return null
   }
   finally {
     await reader.cancel().catch(() => undefined)
     reader.releaseLock()
   }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  }
+  catch {
+    return null
+  }
+}
+
+function allowLegacyCloudBaseAuth() {
+  return process.env.COOK_ALLOW_LEGACY_CLOUDBASE_AUTH !== 'false'
 }
 
 async function fixedAuthFetch(url, token) {
@@ -178,8 +185,14 @@ async function resolveCaller(event) {
   if (!token)
     throw new LoginRequiredError()
   const http = await fixedAuthFetch(IDENTITY_URL, token)
-  if (http.status === 400 || http.status === 401 || http.status === 403)
+  if (http.status === 400 || http.status === 401 || http.status === 403) {
+    if (allowLegacyCloudBaseAuth()) {
+      const legacyUid = callerUid()
+      if (legacyUid)
+        return { uid: legacyUid, authMode: 'cloudbase', token: '' }
+    }
     throw new LoginRequiredError()
+  }
   if (!http.ok)
     throw new Error(`identity_status_${http.status}`)
   const profile = await boundedJson(http, 262_144)
@@ -191,23 +204,28 @@ async function resolveCaller(event) {
 
 async function hasActiveMembership(uid, authMode, token, now) {
   if (authMode === 'oidc' && token) {
+    let http
     try {
-      const http = await fixedAuthFetch(ACCOUNT_URL, token)
-      if (http.status === 401)
-        throw new LoginRequiredError()
-      if (http.ok) {
-        const account = await boundedJson(http, 16_384)
-        const membership = account?.membership
-        if (isRecord(membership) && typeof membership.isActive === 'boolean'
-          && (membership.expireAt === null || (Number.isSafeInteger(membership.expireAt) && membership.expireAt >= 0))) {
-          return membership.isActive === true && Number.isSafeInteger(membership.expireAt) && membership.expireAt > now
-        }
-      }
+      http = await fixedAuthFetch(ACCOUNT_URL, token)
     }
     catch (error) {
-      if (error instanceof LoginRequiredError)
+      if (error instanceof LoginRequiredError || !allowLegacyCloudBaseAuth())
         throw error
+      return activeMembership(uid, now)
     }
+    if (http.status === 400 || http.status === 401 || http.status === 403)
+      throw new LoginRequiredError()
+    if (http.ok) {
+      const account = await boundedJson(http, 16_384)
+      const membership = account?.membership
+      if (isRecord(membership) && typeof membership.isActive === 'boolean'
+        && (membership.expireAt === null || (Number.isSafeInteger(membership.expireAt) && membership.expireAt >= 0))) {
+        return membership.isActive === true && Number.isSafeInteger(membership.expireAt) && membership.expireAt > now
+      }
+      return false
+    }
+    if (!allowLegacyCloudBaseAuth())
+      throw new Error(`account_status_${http.status}`)
   }
   return activeMembership(uid, now)
 }

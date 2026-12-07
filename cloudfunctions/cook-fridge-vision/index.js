@@ -160,12 +160,6 @@ function createAdapters({ apiKey, provider, allowLegacyCloudBaseAuth = true }, f
       throw new VisionError('SERVICE_UNAVAILABLE')
     return result
   }
-  const legacyTokens = new Set()
-  function rememberLegacyToken(token) {
-    if (legacyTokens.size >= 128)
-      legacyTokens.clear()
-    legacyTokens.add(token)
-  }
   return {
     async verifyIdentity(token) {
       const http = await fixedFetch(IDENTITY_URL, { method: 'GET', headers: { Authorization: `Bearer ${token}` } }, 5000)
@@ -176,19 +170,22 @@ function createAdapters({ apiKey, provider, allowLegacyCloudBaseAuth = true }, f
             throw new VisionError('LOGIN_REQUIRED')
           if (!legacy.ok)
             throw new VisionError('SERVICE_UNAVAILABLE')
-          rememberLegacyToken(token)
-          return verifiedUID(await boundedJSON(legacy, 262_144, 'LOGIN_REQUIRED'))
+          return {
+            uid: verifiedUID(await boundedJSON(legacy, 262_144, 'LOGIN_REQUIRED')),
+            authProvider: 'cloudbase',
+          }
         }
         throw new VisionError('LOGIN_REQUIRED')
       }
       if (!http.ok)
         throw new VisionError('SERVICE_UNAVAILABLE')
-      legacyTokens.delete(token)
-      return verifiedUID(await boundedJSON(http, 262_144, 'LOGIN_REQUIRED'))
+      return {
+        uid: verifiedUID(await boundedJSON(http, 262_144, 'LOGIN_REQUIRED')),
+        authProvider: 'oidc',
+      }
     },
-    async readMembership(token) {
-      const useLegacy = legacyTokens.has(token)
-      legacyTokens.delete(token)
+    async readMembership(token, authProvider = 'oidc') {
+      const useLegacy = authProvider === 'cloudbase'
       const http = useLegacy
         ? await fixedFetch(LEGACY_ACCOUNT_URL, {
             method: 'POST',
@@ -271,8 +268,11 @@ function createHandler({ config, verifyIdentity, readMembership, verifyAppleJWS,
         throw new VisionError('LOGIN_REQUIRED')
       return { uid: verified.uid, membership: verified.membership }
     }
-    const uid = await verifyIdentity(auth.token)
-    const membership = await readMembership(auth.token)
+    const verified = await verifyIdentity(auth.token)
+    const { uid, authProvider } = typeof verified === 'string'
+      ? { uid: verified, authProvider: 'oidc' }
+      : verified
+    const membership = await readMembership(auth.token, authProvider)
     return { uid, membership }
   }
 

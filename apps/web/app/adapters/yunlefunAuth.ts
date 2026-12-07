@@ -27,6 +27,14 @@ export function createCookBrowserAuthClient(
   config: YunlefunSsoConfig,
   dependencies: WebAuthClientDependencies = {},
 ): BrowserAuthClient {
+  if (dependencies.storage === undefined && typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(`ylf:auth:v1:session:${config.clientId}`)
+    }
+    catch {
+      // Ignore storage access errors in restricted browser contexts.
+    }
+  }
   return createBrowserAuthClient({
     clientId: config.clientId,
     issuer: config.issuer,

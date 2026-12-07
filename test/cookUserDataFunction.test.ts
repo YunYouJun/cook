@@ -366,4 +366,70 @@ describe('cook-user-data function', () => {
       headers: { Authorization: 'Basic dXNlcjpwYXNz' },
     })).resolves.toEqual({ ok: false, code: 'LOGIN_REQUIRED' })
   })
+
+  it('falls back to CloudBase caller auth when bearer token is rejected during transition unless disabled', async () => {
+    const { docs } = createApp({ uid: 'legacy-bearer-user' })
+    fn._internal.setFetchForTest((async (url: string | URL | Request) => {
+      if (String(url) === fn._internal.IDENTITY_URL)
+        return Response.json({ error: 'invalid_token' }, { status: 401 })
+      throw new Error(`Unexpected URL ${String(url)}`)
+    }) as typeof fetch)
+
+    const allowed = await fn.main({
+      action: 'sync',
+      headers: { Authorization: 'Bearer legacy-cloudbase-token' },
+      document,
+    })
+    expect(allowed).toMatchObject({ ok: true, protocolVersion: 2 })
+    expect(docs.get('legacy-bearer-user')?.favorites).toEqual(document.favorites)
+
+    const prev = process.env.COOK_ALLOW_LEGACY_CLOUDBASE_AUTH
+    process.env.COOK_ALLOW_LEGACY_CLOUDBASE_AUTH = 'false'
+    try {
+      await expect(fn.main({
+        action: 'get',
+        headers: { Authorization: 'Bearer legacy-cloudbase-token' },
+      })).resolves.toEqual({ ok: false, code: 'LOGIN_REQUIRED' })
+    }
+    finally {
+      if (prev === undefined)
+        delete process.env.COOK_ALLOW_LEGACY_CLOUDBASE_AUTH
+      else
+        process.env.COOK_ALLOW_LEGACY_CLOUDBASE_AUTH = prev
+    }
+  })
+
+  it('fails closed when account/me returns 403 or when userinfo stream aborts mid-read', async () => {
+    const { docs } = createApp({ uid: 'oidc-user-2' })
+    docs.set('oidc-user-2', { _id: 'oidc-user-2', membership: { expireAt: Date.now() + 60_000 } })
+
+    fn._internal.setFetchForTest((async (url: string | URL | Request) => {
+      const target = String(url)
+      if (target === fn._internal.IDENTITY_URL)
+        return Response.json({ sub: 'oidc-user-2', status: 'ACTIVE', is_anonymous: false })
+      if (target === fn._internal.ACCOUNT_URL)
+        return Response.json({ error: 'account_suspended' }, { status: 403 })
+      throw new Error(`Unexpected URL ${target}`)
+    }) as typeof fetch)
+
+    await expect(fn.main({
+      action: 'sync',
+      headers: { Authorization: 'Bearer oidc-denied-token' },
+      document,
+    })).resolves.toEqual({ ok: false, code: 'LOGIN_REQUIRED' })
+
+    fn._internal.setFetchForTest((async () => {
+      const brokenBody = new ReadableStream({
+        start(controller) {
+          controller.error(new TypeError('network stream interrupted'))
+        },
+      })
+      return new Response(brokenBody, { status: 200, headers: { 'content-type': 'application/json' } })
+    }) as typeof fetch)
+
+    await expect(fn.main({
+      action: 'get',
+      headers: { Authorization: 'Bearer oidc-stream-drop' },
+    })).resolves.toEqual({ ok: false, code: 'INTERNAL_ERROR' })
+  })
 })

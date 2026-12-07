@@ -13,6 +13,8 @@ const DYNAMIC_LINK_COMPONENTS = [
   { '/': '/recipes/share', '?': { id: '?*' } },
   { '/': '/recipes/share/', '?': { id: '?*' } },
   { '/': '/auth/native-callback' },
+  { '/': '/auth/callback', '?': { platform: 'native' }, '#': 'ylf_sso=?*' },
+  { '/': '/auth/callback', '?': { platform: 'native' }, '#': 'cook_handoff=?*' },
   { '/': '*', 'exclude': true },
 ]
 const CERT_FINGERPRINT = /^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/

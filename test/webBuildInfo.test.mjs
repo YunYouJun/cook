@@ -298,6 +298,8 @@ test('Android App Links are generated only from explicitly supplied release fing
             { '/': '/recipes/share', '?': { id: '?*' } },
             { '/': '/recipes/share/', '?': { id: '?*' } },
             { '/': '/auth/native-callback' },
+            { '/': '/auth/callback', '?': { platform: 'native' }, '#': 'ylf_sso=?*' },
+            { '/': '/auth/callback', '?': { platform: 'native' }, '#': 'cook_handoff=?*' },
             { '/': '*', 'exclude': true },
           ],
         },
