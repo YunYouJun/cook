@@ -20,6 +20,7 @@ import cn.yunyoujun.cook.data.remote.PlayMembershipService
 import cn.yunyoujun.cook.data.remote.YunlefunAccountException
 import cn.yunyoujun.cook.data.remote.YunlefunAccountService
 import cn.yunyoujun.cook.data.remote.YunlefunCredential
+import cn.yunyoujun.cook.data.remote.YunlefunSSO
 import cn.yunyoujun.cook.data.remote.YunlefunSessionManager
 import cn.yunyoujun.cook.platform.PlayBillingUnavailable
 import cn.yunyoujun.cook.platform.PlayBillingUpdate
@@ -1845,25 +1846,26 @@ class PlayMembershipTest {
             maxResponseBytes: Int, connectTimeoutMs: Int, readTimeoutMs: Int,
         ): HttpResponsePayload {
             val authorization = headers["Authorization"]
-            if (url == YunlefunAccountService.GATEWAY + "token") {
+            if (url == YunlefunAccountService.TOKEN_URL) {
                 assertEquals("POST", method)
-                val body = Json.parseToJsonElement(requireNotNull(jsonBody)).jsonObject
-                assertEquals("refresh_token", body.getValue("grant_type").jsonPrimitive.content)
-                assertEquals(credential.refreshToken, body.getValue("refresh_token").jsonPrimitive.content)
+                val form = requireNotNull(YunlefunSSO.parseQueryParams(jsonBody))
+                assertEquals("refresh_token", form["grant_type"])
+                assertEquals(credential.refreshToken, form["refresh_token"])
                 refreshes++
                 return HttpResponsePayload(
                     200,
                     """{"access_token":"renewed-access","refresh_token":"renewed-refresh","sub":"${credential.subject}","expires_in":3600}""",
                 )
             }
-            if (url == MembershipService.FUNCTIONS_GATEWAY + "account-api") {
+            if (url == MembershipService.ACCOUNT_ME_URL) {
+                assertEquals("GET", method)
                 assertEquals(expectedAuthorization(), authorization)
                 rejectAuthentication("getAccount", authorization)?.let { return it }
                 accountReads++
                 entitlementFailure?.let { return HttpResponsePayload(it, "") }
                 return HttpResponsePayload(200, """{"membership":{"isActive":${expiry > 0},"expireAt":$expiry}}""")
             }
-            if (url != MembershipService.FUNCTIONS_GATEWAY + ledger.endpoint) return HttpResponsePayload(204, "")
+            if (url != MembershipService.API_BASE + ledger.endpoint) return HttpResponsePayload(204, "")
             assertEquals("POST", method)
             assertEquals(mapOf("Authorization" to expectedAuthorization()), headers)
             val body = Json.parseToJsonElement(requireNotNull(jsonBody)).jsonObject

@@ -16,6 +16,7 @@ import cn.yunyoujun.cook.data.remote.UserDataSyncException
 import cn.yunyoujun.cook.data.remote.UserDataSyncService
 import cn.yunyoujun.cook.data.remote.YunlefunAccountService
 import cn.yunyoujun.cook.data.remote.YunlefunCredential
+import cn.yunyoujun.cook.data.remote.YunlefunSSO
 import cn.yunyoujun.cook.data.remote.YunlefunSessionManager
 import cn.yunyoujun.cook.data.repository.UserLibraryRepository
 import kotlinx.coroutines.CompletableDeferred
@@ -384,29 +385,30 @@ class UserDataSyncCredentialTest {
             method: String, url: String, headers: Map<String, String>, jsonBody: String?,
             maxResponseBytes: Int, connectTimeoutMs: Int, readTimeoutMs: Int,
         ): HttpResponsePayload {
-            assertEquals("POST", method)
-            val fields = Json.parseToJsonElement(requireNotNull(jsonBody)).jsonObject
             val auth = headers["Authorization"]
             val call = when (url) {
                 UserDataSyncService.ENDPOINT -> {
+                    assertEquals("POST", method)
+                    val fields = Json.parseToJsonElement(requireNotNull(jsonBody)).jsonObject
                     assertEquals(JsonPrimitive(UserDataSyncService.sha256Hex(account)), fields["ownerDigest"])
                     assertTrue(auth in listOf(oldAuthorization, renewedAuthorization, latestAuthorization))
                     val action = (fields["action"] as JsonPrimitive).content
                     Request(action, auth, fields["document"]?.let { UserDataDocument.decode(it.toString()) })
                 }
-                YunlefunAccountService.GATEWAY + "token" -> {
-                    assertEquals(setOf("grant_type", "refresh_token"), fields.keys)
-                    assertEquals(JsonPrimitive("refresh_token"), fields["grant_type"])
-                    val token = fields.getValue("refresh_token").jsonPrimitive.content
+                YunlefunAccountService.TOKEN_URL -> {
+                    assertEquals("POST", method)
+                    val form = requireNotNull(YunlefunSSO.parseQueryParams(jsonBody))
+                    assertEquals("refresh_token", form["grant_type"])
+                    val token = requireNotNull(form["refresh_token"])
                     assertTrue(token == "old-refresh" || token == "new-refresh")
                     Request("refresh", auth, null, refreshToken = token)
                 }
-                MembershipService.FUNCTIONS_GATEWAY + "account-api" -> {
-                    assertEquals(JsonPrimitive("getAccount"), fields["action"])
+                MembershipService.ACCOUNT_ME_URL -> {
+                    assertEquals("GET", method)
                     assertEquals(oldAuthorization, auth)
                     Request("getAccount", auth, null)
                 }
-                else -> error("Unexpected endpoint")
+                else -> error("Unexpected endpoint: $url")
             }
             requests += call
             return reply(call)

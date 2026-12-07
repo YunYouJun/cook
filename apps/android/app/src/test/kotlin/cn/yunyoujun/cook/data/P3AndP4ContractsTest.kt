@@ -184,25 +184,16 @@ class P3AndP4ContractsTest {
     fun yunlefunSso_andAccountAndSyncServices_enforceProtocolContracts() = runBlocking {
         val nowMs = 1_760_000_000_000L
         val sso = YunlefunSSO(createdAtMs = nowMs, nonce = "nonce-fixed-123", verifier = "verifier-fixed-456")
-        assertTrue(sso.authorizationUrl.startsWith("https://www.yunle.fun/auth/sso?"))
+        assertTrue(sso.authorizationUrl.startsWith("${YunlefunSSO.AUTHORIZE_ENDPOINT}?"))
         assertTrue(sso.authorizationUrl.contains("code_challenge_method=S256"))
 
         val validCode = "A".repeat(43)
-        val payloadJson = JsonObject(
-            mapOf(
-                "nonce" to JsonPrimitive("nonce-fixed-123"),
-                "iss" to JsonPrimitive(YunlefunSSO.ISSUER),
-                "ok" to JsonPrimitive(true),
-                "code" to JsonPrimitive(validCode),
-            ),
-        ).toString()
-        val fragment = YunlefunSSO.encodeBase64Url(payloadJson.toByteArray(Charsets.UTF_8))
-        val callbackUrl = "${YunlefunSSO.REDIRECT_URI}#ylf_sso=$fragment"
+        val callbackUrl = "${YunlefunSSO.REDIRECT_URI}?code=$validCode&state=nonce-fixed-123&iss=${java.net.URLEncoder.encode(YunlefunSSO.ISSUER, "UTF-8")}"
 
         val fields = sso.exchangeFields(callbackUrl, nowMs = nowMs + 5_000L)
-        assertEquals("exchangeSsoCode", fields["action"])
+        assertEquals("authorization_code", fields["grant_type"])
         assertEquals(validCode, fields["code"])
-        assertEquals("verifier-fixed-456", fields["codeVerifier"])
+        assertEquals("verifier-fixed-456", fields["code_verifier"])
 
         // 超过 10 分钟有效期立即拒绝
         val expiredErr = runCatching { sso.exchangeFields(callbackUrl, nowMs = nowMs + 600_001L) }.exceptionOrNull()

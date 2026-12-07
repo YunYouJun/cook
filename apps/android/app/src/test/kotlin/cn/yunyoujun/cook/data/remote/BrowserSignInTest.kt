@@ -81,7 +81,7 @@ class BrowserSignInTest {
             runBlocking { fixture.database.accountLibraryDao().upsertSyncState(unreadableCache) }
             val start = Uri.parse(runBlocking { sessions.beginSsoAuthorization() })
             transport.challenge = start.getQueryParameter("code_challenge")
-            val nonce = requireNotNull(start.getQueryParameter("nonce"))
+            val nonce = requireNotNull(start.getQueryParameter("state"))
             ReflectionHelpers.setField(fixture.app.container, "yunlefunSessionManager\$delegate", lazyOf(sessions))
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 compose.waitUntil(10_000) { compose.onAllNodesWithText("我的").fetchSemanticsNodes().isNotEmpty() }
@@ -129,7 +129,7 @@ class BrowserSignInTest {
                 val original = fixture.sessions(transport)
                 Uri.parse(original.beginSsoAuthorization()) to Uri.parse(original.beginSsoAuthorization())
             }
-            val nonce = requireNotNull(start.getQueryParameter("nonce"))
+            val nonce = requireNotNull(start.getQueryParameter("state"))
             transport.challenge = start.getQueryParameter("code_challenge")
             val encrypted = fixture.vaultFile.readText()
             val restored = fixture.sessions(transport)
@@ -141,9 +141,9 @@ class BrowserSignInTest {
 
             runBlocking {
                 val rejected = listOf(
-                    callback(requireNotNull(oldStart.getQueryParameter("nonce"))),
-                    callback(nonce, """{"invalid":true}"""),
-                    callback(nonce, """"true""""),
+                    callback(requireNotNull(oldStart.getQueryParameter("state"))),
+                    "${YunlefunSSO.REDIRECT_URI}?code=$code&state=$nonce&iss=https://evil.example",
+                    "${YunlefunSSO.REDIRECT_URI}?code=$code&state=$nonce&access_token=secret",
                 )
                 for (link in rejected) {
                     assertTrue(restored.handleSsoCallbackUrl(link).exceptionOrNull() is YunlefunAccountException.InvalidCallback)
@@ -181,9 +181,8 @@ class BrowserSignInTest {
         try {
             val sessions = fixture.sessions(transport)
             val start = Uri.parse(sessions.beginSsoAuthorization())
-            val nonce = requireNotNull(start.getQueryParameter("nonce"))
-            val denial = """{"nonce":"$nonce","iss":"${YunlefunSSO.ISSUER}","ok":false,"reason":"access_denied"}"""
-            assertTrue(sessions.handleSsoCallbackUrl(link(denial)).exceptionOrNull() is CancellationException)
+            val nonce = requireNotNull(start.getQueryParameter("state"))
+            assertTrue(sessions.handleSsoCallbackUrl(errorCallback(nonce, "access_denied")).exceptionOrNull() is CancellationException)
             assertNull(fixture.vault().readSecret(key))
             assertTrue(sessions.handleSsoCallbackUrl(callback(nonce)).exceptionOrNull() is YunlefunAccountException.InvalidCallback)
 
@@ -205,7 +204,7 @@ class BrowserSignInTest {
             val transaction = fixture.sessions(transport).beginAppSsoAuthorization()
             val url = Uri.parse(transaction.appAuthorizationUrl)
             assertEquals("/auth/app", url.path)
-            assertEquals(transaction.nonce, url.getQueryParameter("nonce"))
+            assertEquals(transaction.nonce, url.getQueryParameter("state"))
             assertFalse(url.toString().contains(transaction.verifier))
             transport.challenge = url.getQueryParameter("code_challenge")
             val restored = fixture.sessions(transport)
@@ -238,13 +237,12 @@ class BrowserSignInTest {
                 val url = if (explicitSwitch) {
                     sessions.continueAppSignInOnWeb(pending.nonce)
                 } else {
-                    val response = """{"nonce":"${pending.nonce}","iss":"${YunlefunSSO.ISSUER}","ok":false,"reason":"account_selection_required"}"""
-                    val result = sessions.handleSsoCallbackUrl(link(response)).getOrThrow()
+                    val result = sessions.handleSsoCallbackUrl(errorCallback(pending.nonce, "account_selection_required")).getOrThrow()
                     (result as YunlefunSignInResult.ContinueInBrowser).url
                 }
                 val browser = Uri.parse(url)
-                assertEquals("/auth/sso", browser.path)
-                assertFalse(browser.getQueryParameter("nonce") == pending.nonce)
+                assertEquals("/api/auth/oauth2/authorize", browser.path)
+                assertFalse(browser.getQueryParameter("state") == pending.nonce)
                 assertFalse(browser.getQueryParameter("code_challenge") ==
                     Uri.parse(pending.appAuthorizationUrl).getQueryParameter("code_challenge"))
                 assertNull(sessions.state.value.appSignInNonce)
@@ -549,7 +547,7 @@ class BrowserSignInTest {
                 val start = Uri.parse(sessions.beginSsoAuthorization())
                 transport.challenge = start.getQueryParameter("code_challenge")
                 transport.finishExchange.complete(Unit)
-                sessions.handleSsoCallbackUrl(callback(requireNotNull(start.getQueryParameter("nonce")))).getOrThrow()
+                sessions.handleSsoCallbackUrl(callback(requireNotNull(start.getQueryParameter("state")))).getOrThrow()
                 assertFalse(sessions.state.value.syncEnabled)
                 assertFalse(sessions.state.value.isSavingSyncConsent)
 
@@ -673,11 +671,11 @@ class BrowserSignInTest {
         return document
     }
 
-    private fun callback(nonce: String, ok: String = "true"): String =
-        link("""{"nonce":"$nonce","iss":"${YunlefunSSO.ISSUER}","ok":$ok,"code":"$code"}""")
+    private fun callback(nonce: String): String =
+        "${YunlefunSSO.REDIRECT_URI}?code=$code&state=$nonce&iss=${java.net.URLEncoder.encode(YunlefunSSO.ISSUER, "UTF-8")}"
 
-    private fun link(payload: String): String =
-        "${YunlefunSSO.REDIRECT_URI}#ylf_sso=${YunlefunSSO.encodeBase64Url(payload.toByteArray())}"
+    private fun errorCallback(nonce: String, error: String): String =
+        "${YunlefunSSO.REDIRECT_URI}?error=$error&state=$nonce&iss=${java.net.URLEncoder.encode(YunlefunSSO.ISSUER, "UTF-8")}"
 
     private fun openAccountSettings() {
         compose.waitUntil(10_000) { compose.onAllNodesWithText("我的").fetchSemanticsNodes().isNotEmpty() }
@@ -745,32 +743,34 @@ class BrowserSignInTest {
             maxResponseBytes: Int,
             connectTimeoutMs: Int,
             readTimeoutMs: Int,
-        ): HttpResponsePayload = when {
-            url == YunlefunAccountService.TICKET_URL -> {
-                val body = Json.parseToJsonElement(requireNotNull(jsonBody)).jsonObject
-                val verifier = body.getValue("codeVerifier").jsonPrimitive.content
-                assertEquals(challenge, YunlefunSSO.sha256Base64Url(verifier.toByteArray()))
-                assertEquals(code, body.getValue("code").jsonPrimitive.content)
-                exchanges.incrementAndGet()
-                finishExchange.await()
-                HttpResponsePayload(200, """{"ok":true,"ticket":"browser-fixture-ticket"}""")
+        ): HttpResponsePayload = when (url) {
+            YunlefunAccountService.TOKEN_URL -> {
+                assertEquals("POST", method)
+                val form = requireNotNull(YunlefunSSO.parseQueryParams(jsonBody))
+                if (form["grant_type"] == "authorization_code") {
+                    val verifier = requireNotNull(form["code_verifier"])
+                    assertEquals(challenge, YunlefunSSO.sha256Base64Url(verifier.toByteArray()))
+                    assertEquals(code, form["code"])
+                    exchanges.incrementAndGet()
+                    finishExchange.await()
+                    HttpResponsePayload(
+                        200,
+                        """{"access_token":"fixture-access","refresh_token":"fixture-refresh","sub":"$profileSubject","expires_in":3600}""",
+                    )
+                } else {
+                    assertEquals("refresh_token", form["grant_type"])
+                    assertEquals("fixture-device", headers["x-device-id"])
+                    assertEquals("fixture-refresh", form["refresh_token"])
+                    refreshes.incrementAndGet()
+                    refresh()
+                }
             }
-            url.endsWith("signin/custom") -> HttpResponsePayload(
-                200, """{"access_token":"fixture-access","refresh_token":"fixture-refresh","sub":"$profileSubject","expires_in":3600}""",
-            )
-            url.endsWith("user/me") -> profile(headers["Authorization"])
-            url == YunlefunAccountService.GATEWAY + "token" -> {
-                assertEquals("fixture-device", headers["x-device-id"])
-                val fields = Json.parseToJsonElement(requireNotNull(jsonBody)).jsonObject
-                assertEquals("fixture-refresh", fields.getValue("refresh_token").jsonPrimitive.content)
-                refreshes.incrementAndGet()
-                refresh()
-            }
-            url.endsWith("account-api") -> {
+            YunlefunAccountService.USERINFO_URL -> profile(headers["Authorization"])
+            MembershipService.ACCOUNT_ME_URL -> {
                 entitlementRequests.incrementAndGet()
                 membership(headers["Authorization"])
             }
-            url == UserDataSyncService.ENDPOINT -> {
+            UserDataSyncService.ENDPOINT -> {
                 val fields = Json.parseToJsonElement(requireNotNull(jsonBody)).jsonObject
                 if (fields.getValue("action").jsonPrimitive.content == "capabilities") checkSyncAccess()
                 else {
@@ -778,7 +778,7 @@ class BrowserSignInTest {
                     HttpResponsePayload(200, """{"ok":true,"protocolVersion":2,"document":${UserDataDocument.wireJson.encodeToString(accepted)}}""")
                 }
             }
-            url.endsWith("user/signout") -> HttpResponsePayload(200, "{}")
+            YunlefunAccountService.REVOKE_URL -> HttpResponsePayload(200, "{}")
             else -> error("Unexpected endpoint $url")
         }
     }

@@ -563,7 +563,8 @@ test('production HTTP adapters forward user bearer only to fixed platform endpoi
   assert.deepEqual(network.requests.map(request => request.url), [IDENTITY_URL, ACCOUNT_URL, MODEL_URL])
   assert.equal(network.requests[0].options.headers.Authorization, `Bearer ${USER_TOKEN}`)
   assert.equal(network.requests[1].options.headers.Authorization, `Bearer ${USER_TOKEN}`)
-  assert.deepEqual(JSON.parse(network.requests[1].options.body), { action: 'getAccount' })
+  assert.equal(network.requests[1].options.method, 'GET')
+  assert.equal(network.requests[1].options.body, undefined)
   const provider = network.requests[2].options
   assert.equal(provider.headers.Authorization, `Bearer ${PROVIDER_KEY}`)
   const body = JSON.parse(provider.body)

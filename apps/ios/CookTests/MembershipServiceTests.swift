@@ -33,12 +33,11 @@ import XCTest
         do { try await service.preparePurchase(productID: "fun.yunle.cook.subscription_month", for: identity); XCTFail("Unsupported renewal must not open Apple payment") }
         catch MembershipServiceFailure.notReady { }
         for request in await harness.requests {
-            XCTAssertEqual(request.url?.lastPathComponent, "cook-iap-order")
-            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.absoluteString, "https://api.yunle.fun/v1/payments/apple/capabilities")
+            XCTAssertEqual(request.httpMethod, "GET")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer public-test-access")
             XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
-            let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String])
-            XCTAssertEqual(body, ["action": "getCapabilities"])
+            XCTAssertNil(request.httpBody)
         }
     }
 
@@ -67,8 +66,10 @@ import XCTest
             XCTAssertTrue(receipt.confirmed); XCTAssertEqual(receipt.transactionID, "70101")
             let requests = await harness.requests
             let request = try XCTUnwrap(requests.first)
+            XCTAssertEqual(request.url?.absoluteString, "https://api.yunle.fun/v1/payments/apple/purchases/verify")
+            XCTAssertEqual(request.httpMethod, "POST")
             let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String])
-            XCTAssertEqual(fields, ["action": "verifyPurchase", "transactionId": "70101"])
+            XCTAssertEqual(fields, ["transactionId": "70101"])
         }
         for body: [String: Any] in [[:], ["result": ["granted": true]], ["application": "cook", "bundleId": "fun.yunle.cook", "ledgerEnvironment": "Production", "outTradeNo": "iap_70102", "granted": true], ["application": "cook", "bundleId": "fun.yunle.cook", "ledgerEnvironment": "Production", "outTradeNo": "iap_70101", "granted": 1]] {
             let harness = MembershipHTTPFixture(data: try response(body))
@@ -85,7 +86,8 @@ import XCTest
         XCTAssertEqual(entitlement.userID, identity.userID)
         XCTAssertEqual(entitlement.expiresAt, Date(timeIntervalSince1970: 1_900_000_000))
         let requests = await harness.requests
-        XCTAssertEqual(requests.first?.url?.lastPathComponent, "account-api-sandbox")
+        XCTAssertEqual(requests.first?.url?.absoluteString, "https://api.yunle.fun/v1/account/me")
+        XCTAssertEqual(requests.first?.httpMethod, "GET")
         do { _ = try await service.settle(transaction(identity), for: identity); XCTFail("Production may not fall back to Sandbox") } catch { }
         let count = await harness.count
         XCTAssertEqual(count, 1)

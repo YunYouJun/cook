@@ -4,8 +4,8 @@ const { AppleIAPAuthError, createAppleJWSVerifier, parseAuthorizationHeader } = 
 const { QuotaError, cleanupExpiredQuota, createQuotaReservation } = require('./quota')
 
 const ENV_ID = 'yunlefun-8g7ybcxc7345c490'
-const IDENTITY_URL = `https://${ENV_ID}.api.tcloudbasegateway.com/auth/v1/user/me`
-const ACCOUNT_URL = `https://${ENV_ID}.api.tcloudbasegateway.com/v1/functions/account-api`
+const IDENTITY_URL = 'https://auth.yunle.fun/api/auth/oauth2/userinfo'
+const ACCOUNT_URL = 'https://api.yunle.fun/v1/account/me'
 const MODEL_URL = 'https://api.deepseek.com/chat/completions'
 const MODEL_TIMEOUT_MS = 20_000
 const MAX_BODY_BYTES = 8192
@@ -266,9 +266,8 @@ function createAdapters({ fetchImpl = globalThis.fetch, getModel = getCloudBaseM
     },
     async readMembership(token) {
       const http = await fixedFetch(ACCOUNT_URL, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'getAccount' }),
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
       }, 5000, 'ACCOUNT_UNAVAILABLE')
       if (http.status === 401)
         throw new IntentServiceError('LOGIN_REQUIRED')

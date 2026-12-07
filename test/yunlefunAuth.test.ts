@@ -1,7 +1,7 @@
-import type { SsoAuthorizationResult } from '@yunlefun/sso'
 import type {
   YunlefunAccount,
   YunlefunAuthorizationAdapter,
+  YunlefunAuthorizationSuccess,
   YunlefunIdentityAdapter,
 } from '../apps/web/app/utils/yunlefunAuth'
 import { describe, expect, it } from 'vitest'
@@ -9,15 +9,32 @@ import {
   createYunlefunAuthController,
 } from '../apps/web/app/utils/yunlefunAuth'
 
-const authorization: SsoAuthorizationResult = {
+const authorization: YunlefunAuthorizationSuccess = {
   ok: true,
-  clientId: 'cook-web',
-  code: 'c'.repeat(43),
-  codeVerifier: 'v'.repeat(43),
-  issuer: 'https://www.yunle.fun',
-  nonce: 'n'.repeat(43),
-  redirectUri: 'https://cook.yunyoujun.cn/auth/callback',
-  scope: ['identity:bootstrap'],
+  session: {
+    accessToken: 'access-token-1',
+    refreshToken: 'refresh-token-1',
+    expiresAt: Date.now() + 3_600_000,
+  },
+  tokens: {
+    accessToken: 'access-token-1',
+    refreshToken: 'refresh-token-1',
+    tokenType: 'Bearer',
+    expiresIn: 3600,
+    scope: ['openid', 'profile', 'email', 'offline_access'],
+  },
+  returnTo: '/my',
+  callback: {
+    ok: true,
+    code: 'c'.repeat(43),
+    state: 's'.repeat(32),
+    codeVerifier: 'v'.repeat(43),
+    issuer: 'https://auth.yunle.fun/api/auth',
+    clientId: 'cook-web',
+    redirectUri: 'https://cook.yunyoujun.cn/auth/callback',
+    scope: ['openid', 'profile', 'email', 'offline_access'],
+    returnTo: '/my',
+  },
 }
 
 const account: YunlefunAccount = {
@@ -44,35 +61,17 @@ describe('yunlefun auth controller', () => {
     expect(identity.adopted).toEqual([authorization])
   })
 
-  it('starts authorization through the supplied Web or host adapter', async () => {
-    const authorization = fakeAuthorizationAdapter()
+  it('starts authorization through the supplied OIDC adapter', async () => {
+    const web = fakeAuthorizationAdapter()
     const controller = createYunlefunAuthController({
-      authorization,
+      authorization: web,
       identity: fakeIdentityAdapter(),
     })
 
     await controller.signIn()
 
-    expect(authorization.started).toBe(1)
+    expect(web.started).toBe(1)
     expect(controller.snapshot().status).toBe('signing-in')
-  })
-
-  it('adopts a host authorization without leaving the current page', async () => {
-    const web = fakeAuthorizationAdapter(null, authorization)
-    const identity = fakeIdentityAdapter()
-    const controller = createYunlefunAuthController({
-      identity,
-      authorization: web,
-    })
-
-    await controller.signIn()
-
-    expect(identity.adopted).toEqual([authorization])
-    expect(controller.snapshot()).toEqual({
-      account,
-      errorMessage: '',
-      status: 'signed-in',
-    })
   })
 
   it('clears both the identity session and public account on sign-out', async () => {
@@ -129,7 +128,7 @@ describe('yunlefun auth controller', () => {
     expect(controller.snapshot().status).toBe('signed-out')
   })
 
-  it('adopts an authorization delivered by the host', async () => {
+  it('adopts an authorization delivered explicitly', async () => {
     const identity = fakeIdentityAdapter()
     const controller = createYunlefunAuthController({
       identity,
@@ -142,11 +141,35 @@ describe('yunlefun auth controller', () => {
     expect(identity.adopted).toEqual([authorization])
     expect(controller.snapshot().status).toBe('signed-in')
   })
+
+  it('maps access_denied and not_authenticated failures properly', async () => {
+    const denied = createYunlefunAuthController({
+      identity: fakeIdentityAdapter(),
+      authorization: fakeAuthorizationAdapter({ ok: false, reason: 'access_denied' }),
+    })
+    await denied.initialize()
+    expect(denied.snapshot()).toEqual({
+      account: null,
+      errorMessage: '登录授权已取消',
+      status: 'error',
+    })
+
+    const signedOut = createYunlefunAuthController({
+      identity: fakeIdentityAdapter(),
+      authorization: fakeAuthorizationAdapter({ ok: false, reason: 'not_authenticated' }),
+    })
+    await signedOut.initialize()
+    expect(signedOut.snapshot()).toEqual({
+      account: null,
+      errorMessage: '',
+      status: 'signed-out',
+    })
+  })
 })
 
 function fakeAuthorizationAdapter(
-  initial: SsoAuthorizationResult | null = null,
-  startedResult: SsoAuthorizationResult | null = null,
+  initial: YunlefunAuthorizationResult | null = null,
+  startedResult: YunlefunAuthorizationResult | null = null,
 ): YunlefunAuthorizationAdapter & { started: number } {
   return {
     started: 0,
@@ -161,7 +184,7 @@ function fakeAuthorizationAdapter(
 }
 
 function fakeIdentityAdapter(restored: YunlefunAccount | null = null): YunlefunIdentityAdapter & {
-  adopted: SsoAuthorizationResult[]
+  adopted: YunlefunAuthorizationSuccess[]
   signOutCount: number
 } {
   return {

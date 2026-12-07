@@ -50,7 +50,7 @@
     "@vue/devtools-api": "^8.2.1",
     "@vue/test-utils": "^2.6.0",
     "@vueuse/core": "^15.0.0",
-    "@yunlefun/sso": "0.7.0",
+    "@yunlefun/auth": "0.2.0",
     "ajv": "^8.20.0",
     "baseline-browser-mapping": "^2.11.38",
     "bumpp": "^12.3.0",

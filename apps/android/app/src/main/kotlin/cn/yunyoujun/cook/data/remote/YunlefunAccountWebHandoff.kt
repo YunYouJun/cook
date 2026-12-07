@@ -65,19 +65,24 @@ internal class YunlefunAccountWebHandoff(
 
     fun continuationUrl(binding: String): String {
         if (!TOKEN.matches(binding)) throw YunlefunAccountException.InvalidWebsiteCallback()
-        return "${YunlefunSSO.ISSUER}/auth/cook-account?request=$request&binding=$binding"
+        return "$ISSUER_ORIGIN/auth/cook-account?request=$request&binding=$binding"
     }
 
     class Completion(val approval: Map<String, String>, val url: String)
 
     companion object {
-        const val ENDPOINT = "${YunlefunSSO.ISSUER}/api/session/cook-handoff"
-        const val SETTINGS_URL = "${YunlefunSSO.ISSUER}/settings?tab=account"
+        const val ISSUER_ORIGIN = "https://www.yunle.fun"
+        const val ENDPOINT = "$ISSUER_ORIGIN/api/session/cook-handoff"
+        const val SETTINGS_URL = "$ISSUER_ORIGIN/settings?tab=account"
         const val LIFETIME_MS = 45_000L
         private const val FRAGMENT_PREFIX = "cook_handoff="
         private val TOKEN = Regex("[a-zA-Z0-9_-]{43}")
 
-        fun isCallback(url: String): Boolean =
-            YunlefunSSO.isCallback(url) && url.substringAfter('#', "").startsWith(FRAGMENT_PREFIX)
+        fun isCallback(url: String): Boolean {
+            if (!YunlefunSSO.isCallback(url)) return false
+            val query = runCatching { java.net.URI(url).rawQuery }.getOrNull()
+            return (query == null || query == "platform=native") &&
+                url.substringAfter('#', "").startsWith(FRAGMENT_PREFIX)
+        }
     }
 }

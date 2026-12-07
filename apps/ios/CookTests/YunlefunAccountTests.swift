@@ -3,16 +3,27 @@ import Foundation
 import XCTest
 @testable import Cook
 
-private func callback(_ transaction: YunlefunSSO, changes: [String: Any] = [:], redirect: String = YunlefunSSO.redirectURI) throws -> URL {
-    var payload: [String: Any] = ["nonce": transaction.nonce, "iss": YunlefunSSO.issuer, "ok": true,
-                                  "code": String(repeating: "a", count: 43)]
-    payload.merge(changes) { _, new in new }
-    if payload["ok"] as? Bool == false, changes["code"] == nil {
-        payload.removeValue(forKey: "code")
+private func callback(
+    _ transaction: YunlefunSSO,
+    changes: [String: String?] = [:],
+    redirect: String = YunlefunSSO.redirectURI
+) throws -> URL {
+    var params: [String: String] = [
+        "state": transaction.state,
+        "iss": YunlefunSSO.issuer,
+        "code": String(repeating: "a", count: 43),
+    ]
+    for (key, value) in changes {
+        if let value { params[key] = value }
+        else { params.removeValue(forKey: key) }
     }
-    let encoded = try JSONSerialization.data(withJSONObject: payload).base64EncodedString()
-        .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-    return URL(string: redirect + "#ylf_sso=" + encoded)!
+    var components = URLComponents(string: redirect)!
+    var items = components.queryItems ?? []
+    for (key, value) in params.sorted(by: { $0.key < $1.key }) {
+        items.append(URLQueryItem(name: key, value: value))
+    }
+    components.queryItems = items
+    return components.url!
 }
 
 final class YunlefunSSOTests: XCTestCase {
@@ -21,15 +32,18 @@ final class YunlefunSSOTests: XCTestCase {
         let url = URLComponents(url: transaction.authorizationURL, resolvingAgainstBaseURL: false)!
         let query = Dictionary(uniqueKeysWithValues: url.queryItems!.map { ($0.name, $0.value!) })
         XCTAssertEqual(url.scheme, "https")
-        XCTAssertEqual(url.host, "www.yunle.fun")
-        XCTAssertEqual(url.path, "/auth/sso")
+        XCTAssertEqual(url.host, "auth.yunle.fun")
+        XCTAssertEqual(url.path, "/api/auth/oauth2/authorize")
         let app = URLComponents(url: transaction.appAuthorizationURL, resolvingAgainstBaseURL: false)!
-        XCTAssertEqual(app.host, url.host)
+        XCTAssertEqual(app.host, "auth.yunle.fun")
         XCTAssertEqual(app.path, "/auth/app")
         XCTAssertEqual(app.queryItems, url.queryItems)
-        XCTAssertEqual(query["client_id"], "cook-mobile")
+        XCTAssertEqual(query["response_type"], "code")
+        XCTAssertEqual(query["client_id"], "cook-ios")
         XCTAssertEqual(query["redirect_uri"], YunlefunSSO.redirectURI)
-        XCTAssertEqual(query["scope"], "identity:bootstrap")
+        XCTAssertEqual(query["scope"], "openid profile email offline_access")
+        XCTAssertEqual(query["resource"], "https://api.yunle.fun")
+        XCTAssertEqual(query["state"], transaction.state)
         XCTAssertEqual(query["code_challenge_method"], "S256")
         let challenge = Data(SHA256.hash(data: Data(transaction.verifier.utf8))).base64EncodedString()
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
@@ -42,23 +56,32 @@ final class YunlefunSSOTests: XCTestCase {
     func testValidCallbackOnlyExchangesCodeAndOriginalBinding() throws {
         let transaction = try YunlefunSSO()
         let fields = try transaction.exchangeFields(callback: callback(transaction))
-        XCTAssertEqual(fields["clientId"], "cook-mobile")
-        XCTAssertEqual(fields["codeVerifier"], transaction.verifier)
-        XCTAssertEqual(fields["nonce"], transaction.nonce)
-        XCTAssertEqual(fields["redirectUri"], YunlefunSSO.redirectURI)
+        XCTAssertEqual(fields["grant_type"], "authorization_code")
+        XCTAssertEqual(fields["client_id"], "cook-ios")
+        XCTAssertEqual(fields["code_verifier"], transaction.verifier)
+        XCTAssertEqual(fields["redirect_uri"], YunlefunSSO.redirectURI)
+        XCTAssertEqual(fields["resource"], "https://api.yunle.fun")
         XCTAssertNil(fields["uid"])
     }
 
     func testRejectsWrongOriginQueryIssuerNonceAndEmbeddedTokens() throws {
         let transaction = try YunlefunSSO()
-        for redirect in ["http://cook.yunyoujun.cn/auth/callback?platform=native",
-                         "https://evil.example/auth/callback?platform=native",
-                         "https://cook.yunyoujun.cn/auth/callback",
-                         "https://cook.yunyoujun.cn/auth/callback?platform=native&extra=1"] {
+        for redirect in ["http://cook.yunyoujun.cn/auth/callback",
+                         "https://evil.example/auth/callback",
+                         "https://cook.yunyoujun.cn/other/callback",
+                         "https://cook.yunyoujun.cn/auth/callback#fragment"] {
             XCTAssertThrowsError(try transaction.exchangeFields(callback: callback(transaction, redirect: redirect)))
         }
-        for changes: [String: Any] in [["nonce": "wrong"], ["iss": "https://evil.example"], ["code": "short"],
-                                       ["access_token": "secret"], ["refresh_token": "secret"], ["ticket": "secret"], ["session": [:]]] {
+        for changes: [String: String?] in [
+            ["state": "wrong"],
+            ["iss": "https://evil.example"],
+            ["code": "short"],
+            ["access_token": "secret"],
+            ["refresh_token": "secret"],
+            ["id_token": "secret"],
+            ["ticket": "secret"],
+            ["session": "secret"],
+        ] {
             XCTAssertThrowsError(try transaction.exchangeFields(callback: callback(transaction, changes: changes)))
         }
     }
@@ -70,12 +93,12 @@ final class YunlefunSSOTests: XCTestCase {
         XCTAssertThrowsError(try transaction.exchangeFields(callback: url, now: now.addingTimeInterval(600)))
         XCTAssertThrowsError(try transaction.exchangeFields(callback: url, now: now.addingTimeInterval(-1)))
         XCTAssertThrowsError(try YunlefunSSO().exchangeFields(callback: url))
-        XCTAssertThrowsError(try transaction.exchangeFields(callback: URL(string: url.absoluteString + "&ylf_sso=duplicate")!))
+        XCTAssertThrowsError(try transaction.exchangeFields(callback: URL(string: url.absoluteString + "&state=duplicate")!))
     }
 
     func testDeniedAuthorizationIsCancellation() throws {
         let transaction = try YunlefunSSO()
-        XCTAssertThrowsError(try transaction.exchangeFields(callback: callback(transaction, changes: ["ok": false, "reason": "access_denied"]))) {
+        XCTAssertThrowsError(try transaction.exchangeFields(callback: callback(transaction, changes: ["code": nil, "error": "access_denied"]))) {
             XCTAssertTrue($0 is CancellationError)
         }
     }
@@ -94,7 +117,7 @@ final class YunlefunSSOTests: XCTestCase {
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
         XCTAssertEqual(challenge, expected)
-        XCTAssertEqual(fields, ["action": "approveCookWebHandoff", "clientId": "cook-mobile",
+        XCTAssertEqual(fields, ["action": "approveCookWebHandoff", "clientId": "cook-ios",
                                 "verifier": verifier, "binding": binding])
         XCTAssertFalse(handoff.startURL.absoluteString.contains(verifier))
         XCTAssertNil(handoff.approvalFields(for: authorized, now: now.addingTimeInterval(45)))
@@ -129,7 +152,7 @@ final class YunlefunSSOTests: XCTestCase {
         XCTAssertNil(try YunlefunAccountWebHandoff(now: now).systemBrowserCompletion(for: URL(string: callback)!, now: now))
         for invalid in [
             callback.replacingOccurrences(of: "cook.yunyoujun.cn", with: "elsewhere.example"),
-            callback.replacingOccurrences(of: "platform=native", with: "platform=native&next=https://elsewhere.example"),
+            callback.replacingOccurrences(of: "#", with: "?next=https://elsewhere.example#"),
             callback + ".extra",
             callback.replacingOccurrences(of: "cook_handoff=", with: "ylf_sso="),
         ] {
@@ -221,7 +244,7 @@ private final class AuthorizationStub: YunlefunAuthorizing {
     func authorize(_ transaction: YunlefunSSO) async throws -> URL {
         transactions.append(transaction)
         if cancelled { throw CancellationError() }
-        return try callback(transaction, changes: invalid ? ["nonce": "forged"] : [:])
+        return try callback(transaction, changes: invalid ? ["state": "forged"] : [:])
     }
     func cancel() { cancelled = true }
 }
@@ -254,14 +277,14 @@ final class YunlefunAppAuthorizationTests: XCTestCase {
         let launched = expectation(description: "Opened Yunlefun app")
         var nonce: String?
         let app = YunlefunAppAuthorization(openApp: {
-            nonce = URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "nonce" }?.value
+            nonce = URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "state" }?.value
             launched.fulfill()
             return true
         })
         let store = YunlefunAccountStore(service: service, vault: MemoryYunlefunAccountVault(),
                                          authorization: browser, appAuthorization: app)
         let fixture = try YunlefunSSO()
-        let valid = try callback(fixture, changes: ["nonce": "replace"])
+        let valid = try callback(fixture, changes: ["state": "replace"])
         XCTAssertTrue(store.handleYunlefunCallback(valid)) // No attempt yet.
         let task = Task { await store.signIn() }
         defer { task.cancel() }
@@ -270,7 +293,7 @@ final class YunlefunAppAuthorizationTests: XCTestCase {
         XCTAssertTrue(store.handleYunlefunCallback(valid))
         XCTAssertTrue(store.isAwaitingYunlefunApp)
         XCTAssertEqual(service.signInCount, 0)
-        let response = try callback(fixture, changes: ["nonce": XCTUnwrap(nonce)])
+        let response = try callback(fixture, changes: ["state": XCTUnwrap(nonce)])
         XCTAssertTrue(store.handleYunlefunCallback(response))
         await task.value
         XCTAssertTrue(store.handleYunlefunCallback(response))
@@ -287,7 +310,7 @@ final class YunlefunAppAuthorizationTests: XCTestCase {
             let launched = expectation(description: "Opened app for \(reason)")
             var nonce: String?
             let app = YunlefunAppAuthorization(openApp: {
-                nonce = URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "nonce" }?.value
+                nonce = URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "state" }?.value
                 launched.fulfill()
                 return true
             })
@@ -298,7 +321,7 @@ final class YunlefunAppAuthorizationTests: XCTestCase {
             defer { task.cancel() }
             await fulfillment(of: [launched], timeout: 2)
             let currentNonce = try XCTUnwrap(nonce)
-            let result = try callback(fixture, changes: ["nonce": currentNonce, "ok": false, "reason": reason])
+            let result = try callback(fixture, changes: ["state": currentNonce, "code": nil, "error": reason])
             XCTAssertTrue(store.handleYunlefunCallback(result))
             await task.value
             let usedBrowser = reason == "account_selection_required"
@@ -314,7 +337,7 @@ final class YunlefunAppAuthorizationTests: XCTestCase {
         let launched = expectation(description: "Opened app before switching to web")
         var appNonce: String?
         let app = YunlefunAppAuthorization(openApp: {
-            appNonce = URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "nonce" }?.value
+            appNonce = URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "state" }?.value
             launched.fulfill()
             return true
         })
@@ -324,7 +347,7 @@ final class YunlefunAppAuthorizationTests: XCTestCase {
         defer { task.cancel() }
         await fulfillment(of: [launched], timeout: 2)
         XCTAssertTrue(store.isAwaitingYunlefunApp)
-        let staleCallback = try callback(YunlefunSSO(), changes: ["nonce": XCTUnwrap(appNonce)])
+        let staleCallback = try callback(YunlefunSSO(), changes: ["state": XCTUnwrap(appNonce)])
         store.continueYunlefunOnWeb()
         XCTAssertTrue(store.handleYunlefunCallback(staleCallback))
         await task.value
@@ -744,352 +767,128 @@ private actor AccountTransportStub {
 
 @MainActor
 final class YunlefunAccountServiceTests: XCTestCase {
-    func testWebsiteApprovalDistinguishesTemporaryFailuresFromDefinitiveRejections() async throws {
-        let responses: [(Int, String, Bool)] = [
-            (408, "{}", true),
-            (503, #"{"reason":"identity_unavailable"}"#, true),
-            (504, "{}", true),
-            (409, #"{"reason":"handoff_already_approved"}"#, false),
-            (429, #"{"reason":"rate_limited"}"#, false),
-            (503, #"{"reason":"not_configured"}"#, false),
-        ]
-        let transport = AccountTransportStub(responses.map { ($0.0, $0.1) })
-        let service = YunlefunAccountService(transport: { try await transport.send($0) })
-        let fields = ["action": "approveCookWebHandoff", "clientId": "cook-mobile"]
-        for (status, _, retryable) in responses {
-            do {
-                try await service.approveAccountWebHandoff(fields: fields, credential: AccountServiceStub().credential)
-                XCTFail("HTTP \(status) did not approve the browser")
-            } catch AccountWebHandoffError.interrupted {
-                XCTAssertTrue(retryable, "HTTP \(status)")
-            } catch YunlefunAccountError.unavailable {
-                XCTAssertFalse(retryable, "HTTP \(status)")
-            }
-        }
+    private static func makeJwt(payload: [String: Any]) throws -> String {
+        let header = Data(#"{"alg":"EdDSA","typ":"JWT"}"#.utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let body = try JSONSerialization.data(withJSONObject: payload).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        return "\(header).\(body).sig"
     }
 
-    func testWebsiteApprovalClassifiesLostConnectionAndPreservesTLSAndCancellationErrors() async throws {
-        for code: URLError.Code in [.networkConnectionLost, .serverCertificateUntrusted, .cancelled] {
-            let service = YunlefunAccountService(transport: { _ in throw URLError(code) })
-            do {
-                try await service.approveAccountWebHandoff(fields: ["action": "approveCookWebHandoff"],
-                                                           credential: AccountServiceStub().credential)
-                XCTFail("A transport error is not an approval")
-            } catch AccountWebHandoffError.interrupted {
-                XCTAssertEqual(code, .networkConnectionLost)
-            } catch let error as URLError {
-                XCTAssertNotEqual(code, .networkConnectionLost)
-                XCTAssertEqual(error.code, code)
-            }
-        }
-    }
-
-    func testWebsiteHandoffCapabilityDoesNotSendCredentialsAndApprovalUsesCurrentBearer() async throws {
-        let transport = AccountTransportStub([(200, #"{"supported":true}"#), (200, #"{"ok":true}"#)])
+    func testSignInExchangesFormEncodedCodeWithTokenEndpointAndExtractsSubFromJwt() async throws {
+        let idToken = try Self.makeJwt(payload: ["sub": "user-1"])
+        let transport = AccountTransportStub([
+            (200, #"{"access_token":"access-1","refresh_token":"refresh-1","id_token":"\#(idToken)","expires_in":7200}"#),
+            (200, #"{"sub":"user-1","name":"云游君","preferred_username":"yunyoujun","status":"ACTIVE"}"#),
+        ])
         let service = YunlefunAccountService(transport: { try await transport.send($0) })
-        let supported = try await service.supportsAccountWebHandoff()
-        XCTAssertTrue(supported)
-        let fields = ["action": "approveCookWebHandoff", "clientId": "cook-mobile", "verifier": "verifier", "binding": "browser"]
-        try await service.approveAccountWebHandoff(fields: fields, credential: AccountServiceStub().credential)
+        let credential = try await service.signIn(fields: [
+            "grant_type": "authorization_code",
+            "client_id": "cook-ios",
+            "code": "one-time-code",
+            "code_verifier": "verifier-1",
+            "redirect_uri": YunlefunSSO.redirectURI,
+            "resource": YunlefunSSO.resource,
+        ], deviceID: "installation")
+        XCTAssertEqual(credential.subject, "user-1")
+        XCTAssertEqual(credential.accessToken, "access-1")
+        XCTAssertEqual(credential.refreshToken, "refresh-1")
+
+        let account = try await service.account(credential)
+        XCTAssertEqual(account.id, "user-1")
+        XCTAssertEqual(account.preferredUsername, "yunyoujun")
+        XCTAssertEqual(account.displayName, "云游君")
+
         let requests = await transport.requests
-        XCTAssertEqual(requests[0].url?.absoluteString, "https://www.yunle.fun/api/session/cook-handoff")
-        XCTAssertEqual(requests[0].httpMethod, "GET")
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(requests[0].url?.absoluteString, "https://auth.yunle.fun/api/auth/oauth2/token")
+        XCTAssertEqual(requests[0].httpMethod, "POST")
+        XCTAssertEqual(requests[0].value(forHTTPHeaderField: "Content-Type"), "application/x-www-form-urlencoded")
         XCTAssertNil(requests[0].value(forHTTPHeaderField: "Authorization"))
-        XCTAssertEqual(requests[1].url?.absoluteString, "https://api.yunle.fun/sso-ticket")
-        XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Authorization"), "Bearer access")
+        let form = try XCTUnwrap(String(data: XCTUnwrap(requests[0].httpBody), encoding: .utf8))
+        XCTAssertTrue(form.contains("grant_type=authorization_code"))
+        XCTAssertTrue(form.contains("code=one-time-code"))
+        XCTAssertEqual(requests[1].url?.absoluteString, "https://auth.yunle.fun/api/auth/oauth2/userinfo")
+        XCTAssertEqual(requests[1].httpMethod, "GET")
+        XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Authorization"), "Bearer access-1")
         XCTAssertEqual(requests[1].value(forHTTPHeaderField: "x-device-id"), "installation")
-        XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: XCTUnwrap(requests[1].httpBody)), fields)
     }
 
-    func testOnlyMissingWebsiteCapabilityFallsBackToTheLegacyPage() async throws {
-        let transport = AccountTransportStub([(404, "{}"), (503, "{}")])
+    func testSignInFallsBackToUserInfoWhenTokenPayloadLacksSub() async throws {
+        let transport = AccountTransportStub([
+            (200, #"{"access_token":"opaque-access","refresh_token":"refresh-1","expires_in":3600}"#),
+            (200, #"{"sub":"user-1","preferred_username":"chef"}"#),
+        ])
+        let service = YunlefunAccountService(transport: { try await transport.send($0) })
+        let credential = try await service.signIn(fields: ["grant_type": "authorization_code", "code": "code-1"], deviceID: "installation")
+        XCTAssertEqual(credential.subject, "user-1")
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map { $0.url?.path }, ["/api/auth/oauth2/token", "/api/auth/oauth2/userinfo"])
+    }
+
+    func testRefreshPreservesRefreshTokenWhenOmittedAndRejectsSubjectMismatch() async throws {
+        let rotatedAccess = try Self.makeJwt(payload: ["sub": "user-1"])
+        let okTransport = AccountTransportStub([
+            (200, #"{"access_token":"\#(rotatedAccess)","expires_in":3600}"#),
+        ])
+        let okService = YunlefunAccountService(transport: { try await okTransport.send($0) })
+        let refreshed = try await okService.refresh(AccountServiceStub().credential)
+        XCTAssertEqual(refreshed.accessToken, rotatedAccess)
+        XCTAssertEqual(refreshed.refreshToken, "refresh")
+        XCTAssertEqual(refreshed.subject, "user-1")
+
+        let mismatchTransport = AccountTransportStub([
+            (200, #"{"access_token":"access","refresh_token":"refresh","sub":"other-user","expires_in":7200}"#),
+        ])
+        let service = YunlefunAccountService(transport: { try await mismatchTransport.send($0) })
+        do {
+            _ = try await service.refresh(AccountServiceStub().credential)
+            XCTFail("Refresh switched identity")
+        } catch YunlefunAccountError.expiredSession {}
+        let requests = await mismatchTransport.requests
+        XCTAssertEqual(requests.first?.url?.absoluteString, "https://auth.yunle.fun/api/auth/oauth2/token")
+    }
+
+    func testSignOutRevokesRefreshTokenViaOAuthRevokeEndpoint() async throws {
+        let transport = AccountTransportStub([(200, "{}")])
+        let service = YunlefunAccountService(transport: { try await transport.send($0) })
+        try await service.signOut(AccountServiceStub().credential)
+        let requests = await transport.requests
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(requests[0].url?.absoluteString, "https://auth.yunle.fun/api/auth/oauth2/revoke")
+        XCTAssertEqual(requests[0].httpMethod, "POST")
+        XCTAssertEqual(requests[0].value(forHTTPHeaderField: "Content-Type"), "application/x-www-form-urlencoded")
+        let form = try XCTUnwrap(String(data: XCTUnwrap(requests[0].httpBody), encoding: .utf8))
+        XCTAssertTrue(form.contains("client_id=cook-ios"))
+        XCTAssertTrue(form.contains("token=refresh"))
+    }
+
+    func testDisabledWeChatAndWebHandoffFailClosedWithoutLegacyNetworkRequests() async throws {
+        let transport = AccountTransportStub([])
         let service = YunlefunAccountService(transport: { try await transport.send($0) })
         let supported = try await service.supportsAccountWebHandoff()
         XCTAssertFalse(supported)
         do {
-            _ = try await service.supportsAccountWebHandoff()
-            XCTFail("A transient outage must not open a possibly different browser account")
-        } catch let error as YunlefunAccountError {
-            guard case .unavailable = error else { return XCTFail("Unexpected handoff probe error") }
-        }
-    }
-
-    func testMacHandoffRequiresAnExplicitBrowserCapability() async throws {
-        let transport = AccountTransportStub([
-            (200, #"{"supported":true}"#),
-            (200, #"{"supported":true}"#),
-            (200, #"{"supported":true,"systemBrowser":true}"#),
-        ])
-        let service = YunlefunAccountService(transport: { try await transport.send($0) })
-        let iPhone = try await service.supportsAccountWebHandoff()
-        let beforeWebsiteUpdate = try await service.supportsAccountWebHandoff(in: .systemBrowser)
-        let afterWebsiteUpdate = try await service.supportsAccountWebHandoff(in: .systemBrowser)
-        XCTAssertTrue(iPhone)
-        XCTAssertFalse(beforeWebsiteUpdate)
-        XCTAssertTrue(afterWebsiteUpdate)
-    }
-
-    func testWeChatSignupPhoneVerificationDoesNotCreateAnExistingAccount() async throws {
-        let transport = AccountTransportStub([
-            (200, #"{"ok":true,"challenge":"sms-challenge"}"#),
-            (200, #"{"ok":true,"next":"existing"}"#),
-        ])
-        let service = YunlefunAccountService(transport: { try await transport.send($0) })
-        let challenge = try await service.sendWeChatSignupSMS(phone: "13900000000", captcha: nil, deviceID: "device")
-        let next = try await service.verifyWeChatSignupSMS(challenge: challenge, otp: "123456", deviceID: "device")
-        guard case .existingAccount = next else { return XCTFail("Existing phone reached registration") }
-        let requests = await transport.requests
-        XCTAssertEqual(requests.count, 2)
-        XCTAssertTrue(requests.allSatisfy { $0.value(forHTTPHeaderField: "x-device-id") == "device" })
-    }
-
-    func testWeChatSignupSendsOnlyCompletePhoneNumbersAndSMSCodes() async throws {
-        let transport = AccountTransportStub([
-            (200, #"{"challenge":"sms-challenge"}"#),
-            (200, #"{"next":"existing"}"#),
-        ])
-        let form = WeChatSignupForm(service: YunlefunAccountService(transport: { try await transport.send($0) }))
-
-        for invalid in ["+86 139 0000 00001", "13900000000 ext 1", "+85 139 0000 0000"] {
-            form.changePhone(invalid)
-            XCTAssertEqual(form.phone, invalid)
-            XCTAssertFalse(form.canSubmitPhone)
-            do {
-                try await form.sendSMS()
-                XCTFail("An invalid number must not request SMS")
-            } catch YunlefunAccountError.invalidResponse {}
-        }
-        let invalidPhoneRequests = await transport.requests
-        XCTAssertTrue(invalidPhoneRequests.isEmpty)
-        form.changePhone("+86\u{00a0}(139) 0000-0000")
-        XCTAssertEqual(form.phone, "13900000000")
-        XCTAssertTrue(form.canSubmitPhone)
-        try await form.sendSMS()
-
-        for invalid in ["1234567", "12A345", "１２３４５６"] {
-            form.changeOTP(invalid)
-            XCTAssertEqual(form.otp, invalid)
-            XCTAssertFalse(form.canVerifySMS)
-            do {
-                try await form.verifySMS(challenge: "sms-challenge")
-                XCTFail("An invalid code must not reach verification")
-            } catch WeChatSignupError.invalidOTP {}
-        }
-        let invalidCodeRequests = await transport.requests
-        XCTAssertEqual(invalidCodeRequests.count, 1)
-        form.changeOTP("123\u{202f}456")
-        XCTAssertTrue(form.canVerifySMS)
-        try await form.verifySMS(challenge: "sms-challenge")
-
-        let requests = await transport.requests
-        XCTAssertEqual(requests.count, 2)
-        let payloads = try requests.map { try JSONDecoder().decode([String: String].self, from: XCTUnwrap($0.httpBody)) }
-        XCTAssertEqual(payloads[0]["phone"], "13900000000")
-        XCTAssertEqual(payloads[1]["otp"], "123456")
-    }
-
-    func testWeChatSignupCanVerifyTheOriginalSMSWhileCaptchaIsRequiredForResend() async throws {
-        let transport = AccountTransportStub([
-            (200, #"{"challenge":"original-sms"}"#),
-            (400, #"{"reason":"signup_captcha_required"}"#),
-            (200, #"{"challenge":"picture","image":"fixture"}"#),
-            (200, #"{"next":"confirm","proof":"phone-proof"}"#),
-        ])
-        let form = WeChatSignupForm(service: YunlefunAccountService(transport: { try await transport.send($0) }))
-        form.phone = "13900000000"
-        try await form.sendSMS()
-        form.otp = "123456"
-        let retryAt = form.retrySMSAt
-
-        try await form.sendSMS()
-        guard case .sms(let challenge) = form.step else { return XCTFail("The original SMS step should remain usable") }
-        XCTAssertEqual(challenge, "original-sms")
-        XCTAssertEqual(form.otp, "123456")
-        XCTAssertEqual(form.retrySMSAt, retryAt)
-        XCTAssertEqual(form.captcha?.challenge, "picture")
-        XCTAssertFalse(form.canSubmitCaptcha)
-
-        try await form.verifySMS(challenge: challenge)
-        guard case .confirm(let proof) = form.step else { return XCTFail("The original code should verify the phone") }
-        XCTAssertEqual(proof, "phone-proof")
-        XCTAssertTrue(form.otp.isEmpty)
-        XCTAssertNil(form.captcha)
-        let requests = await transport.requests
-        let body = try XCTUnwrap(requests.last?.httpBody)
-        let fields = try JSONDecoder().decode([String: String].self, from: body)
-        XCTAssertEqual(fields["challenge"], "original-sms")
-        XCTAssertEqual(fields["otp"], "123456")
-    }
-
-    func testWeChatSignupReplacesTheOriginalSMSOnlyAfterAnAcceptedCaptchaResend() async throws {
-        let transport = AccountTransportStub([
-            (200, #"{"challenge":"original-sms"}"#),
-            (400, #"{"reason":"signup_captcha_required"}"#),
-            (200, #"{"challenge":"first-picture","image":"fixture"}"#),
-            (400, #"{"reason":"signup_captcha_invalid"}"#),
-            (200, #"{"challenge":"second-picture","image":"fixture"}"#),
-            (200, #"{"challenge":"replacement-sms"}"#),
-        ])
-        let form = WeChatSignupForm(service: YunlefunAccountService(transport: { try await transport.send($0) }))
-        form.phone = "13900000000"
-        try await form.sendSMS()
-        form.otp = "123456"
-        try await form.sendSMS()
-
-        form.captchaAnswer = "WRONG"
+            try await service.approveAccountWebHandoff(fields: [:], credential: AccountServiceStub().credential)
+            XCTFail("Legacy web handoff approval should be disabled")
+        } catch YunlefunAccountError.unavailable {}
         do {
-            try await form.sendSMS()
-            XCTFail("A rejected picture answer should display an error")
-        } catch WeChatSignupError.captchaInvalid {}
-        guard case .sms(let original) = form.step else { return XCTFail("The original SMS step should remain usable") }
-        XCTAssertEqual(original, "original-sms")
-        XCTAssertEqual(form.otp, "123456")
-        XCTAssertEqual(form.captcha?.challenge, "second-picture")
-        XCTAssertTrue(form.captchaAnswer.isEmpty)
-
-        form.captchaAnswer = "RIGHT"
-        XCTAssertTrue(form.canSubmitCaptcha)
-        try await form.sendSMS()
-        guard case .sms(let replacement) = form.step else { return XCTFail("The replacement SMS should be active") }
-        XCTAssertEqual(replacement, "replacement-sms")
-        XCTAssertTrue(form.otp.isEmpty)
-        XCTAssertNil(form.captcha)
-        XCTAssertTrue(form.captchaAnswer.isEmpty)
-        let requests = await transport.requests
-        let body = try XCTUnwrap(requests.last?.httpBody)
-        let fields = try JSONDecoder().decode([String: String].self, from: body)
-        XCTAssertEqual(fields["captchaChallenge"], "second-picture")
-        XCTAssertEqual(fields["captchaAnswer"], "RIGHT")
-    }
-
-    func testExplicitWeChatSignupExchangesOnlyTheNewAccountTicket() async throws {
-        let transport = AccountTransportStub([
-            (200, #"{"ok":true,"ticket":"new-ticket","subject":"new-user"}"#),
-            (200, #"{"access_token":"access","refresh_token":"refresh","sub":"new-user","expires_in":7200}"#),
-        ])
-        let service = YunlefunAccountService(transport: { try await transport.send($0) })
-        let credential = try await service.registerWithWeChat(proof: "phone-proof", code: "wechat-code", deviceID: "device")
-        XCTAssertEqual(credential.subject, "new-user")
-        let requests = await transport.requests
-        let body = try XCTUnwrap(requests[0].httpBody)
-        let fields = try JSONDecoder().decode([String: String].self, from: body)
-        XCTAssertEqual(fields, ["action": "registerCookWeChat", "clientId": "cook-mobile", "proof": "phone-proof", "code": "wechat-code"])
-        XCTAssertEqual(requests[1].url?.path, "/auth/v1/signin/custom")
-    }
-
-    func testWeChatSignupKeepsUnconfirmedRepliesSeparateFromAnAccountCreationReceipt() async throws {
-        for (status, body) in [(408, "request timeout"), (502, "gateway response"), (200, "incomplete reply")] {
-            let transport = AccountTransportStub([(status, body)])
-            let service = YunlefunAccountService(transport: { try await transport.send($0) })
-            do {
-                _ = try await service.registerWithWeChat(proof: "phone-proof", code: "wechat-code", deviceID: "device")
-                XCTFail("Expected an unconfirmed registration for HTTP \(status)")
-            } catch WeChatSignupError.unconfirmed {}
-            let requests = await transport.requests
-            XCTAssertEqual(requests.count, 1)
-        }
-
-        let transport = AccountTransportStub([(200, #"{"ok":true,"ticket":"new-ticket"}"#)])
-        let service = YunlefunAccountService(transport: { try await transport.send($0) })
-        do {
-            _ = try await service.registerWithWeChat(proof: "phone-proof", code: "wechat-code", deviceID: "device")
-            XCTFail("Expected an account creation receipt that could not complete sign-in")
-        } catch WeChatSignupError.accountCreated {}
-        let requests = await transport.requests
-        XCTAssertEqual(requests.count, 1)
-    }
-
-    func testWeChatSignupDistinguishesLostConnectionFromDisabledRegistration() async throws {
-        let lost = YunlefunAccountService(transport: { _ in throw URLError(.networkConnectionLost) })
-        do {
-            _ = try await lost.registerWithWeChat(proof: "phone-proof", code: "wechat-code", deviceID: "device")
-            XCTFail("Expected an unconfirmed registration after losing the connection")
-        } catch WeChatSignupError.unconfirmed {}
-
-        let transport = AccountTransportStub([(503, #"{"ok":false,"reason":"not_configured"}"#)])
-        let disabled = YunlefunAccountService(transport: { try await transport.send($0) })
-        do {
-            _ = try await disabled.registerWithWeChat(proof: "phone-proof", code: "wechat-code", deviceID: "device")
-            XCTFail("Expected the service to report that registration was disabled")
+            _ = try await service.signInWithWeChat(code: "wechat-code", deviceID: "installation")
+            XCTFail("Legacy WeChat sign-in should be unavailable")
         } catch WeChatAccountError.unavailable {}
-    }
-
-    func testWeChatSignupRevokesASessionThatDoesNotMatchTheNewAccount() async throws {
-        let transport = AccountTransportStub([
-            (200, #"{"ok":true,"ticket":"new-ticket","subject":"new-user"}"#),
-            (200, #"{"access_token":"access","refresh_token":"refresh","sub":"wrong-user","expires_in":7200}"#),
-            (200, "{}"),
-        ])
-        let service = YunlefunAccountService(transport: { try await transport.send($0) })
         do {
-            _ = try await service.registerWithWeChat(proof: "phone-proof", code: "wechat-code", deviceID: "device")
-            XCTFail("Registration ticket opened a different account")
-        } catch WeChatSignupError.accountCreated {}
+            try await service.bindWeChat(code: "wechat-code", credential: AccountServiceStub().credential)
+            XCTFail("Legacy WeChat bind should be unavailable")
+        } catch WeChatAccountError.unavailable {}
         let requests = await transport.requests
-        XCTAssertEqual(requests.map { $0.url?.path }, ["/sso-ticket", "/auth/v1/signin/custom", "/auth/v1/user/signout"])
-    }
-
-    func testWeChatExchangesCodeWithYunlefunAndUsesExistingUIDTicket() async throws {
-        let transport = AccountTransportStub([
-            (200, #"{"ok":true,"ticket":"sso-ticket","subject":"user-1"}"#),
-            (200, #"{"access_token":"access","refresh_token":"refresh","sub":"user-1","expires_in":7200}"#),
-        ])
-        let service = YunlefunAccountService(transport: { try await transport.send($0) })
-        let credential = try await service.signInWithWeChat(code: "wechat-code", deviceID: "installation")
-        XCTAssertEqual(credential.subject, "user-1")
-        let requests = await transport.requests
-        XCTAssertEqual(requests.map { $0.url?.path }, ["/sso-ticket", "/auth/v1/signin/custom"])
-        XCTAssertEqual(requests[0].url?.host, "api.yunle.fun")
-        XCTAssertEqual(requests[0].value(forHTTPHeaderField: "Origin"), "https://cook.yunyoujun.cn")
-        XCTAssertNil(requests[0].value(forHTTPHeaderField: "Authorization"))
-        let exchange = try JSONSerialization.jsonObject(with: requests[0].httpBody!) as? [String: String]
-        XCTAssertEqual(exchange, ["action": "exchangeCookWeChatCode", "clientId": "cook-mobile", "code": "wechat-code"])
-        let signIn = try JSONSerialization.jsonObject(with: requests[1].httpBody!) as? [String: String]
-        XCTAssertEqual(signIn, ["provider_id": "custom", "ticket": "sso-ticket"])
-    }
-
-    func testWeChatBindingUsesCurrentBearerAndNeverSendsUID() async throws {
-        let transport = AccountTransportStub([(200, #"{"ok":true}"#)])
-        let service = YunlefunAccountService(transport: { try await transport.send($0) })
-        try await service.bindWeChat(code: "wechat-code", credential: AccountServiceStub().credential)
-        let requests = await transport.requests
-        let request = try XCTUnwrap(requests.first)
-        XCTAssertEqual(request.url?.absoluteString, "https://api.yunle.fun/sso-ticket")
-        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer access")
-        XCTAssertEqual(request.value(forHTTPHeaderField: "x-device-id"), "installation")
-        let body = try JSONSerialization.jsonObject(with: request.httpBody!) as? [String: String]
-        XCTAssertEqual(body, ["action": "bindCookWeChat", "clientId": "cook-mobile", "code": "wechat-code"])
-    }
-
-    func testWeChatRejectsSessionForAnUnexpectedUID() async throws {
-        let transport = AccountTransportStub([
-            (200, #"{"ok":true,"ticket":"sso-ticket","subject":"user-1"}"#),
-            (200, #"{"access_token":"access","refresh_token":"refresh","sub":"wrong-user","expires_in":7200}"#),
-            (200, "{}"),
-        ])
-        let service = YunlefunAccountService(transport: { try await transport.send($0) })
-        do {
-            _ = try await service.signInWithWeChat(code: "wechat-code", deviceID: "installation")
-            XCTFail("Ticket opened a different account")
-        } catch YunlefunAccountError.invalidResponse {}
-        let requests = await transport.requests
-        XCTAssertEqual(requests.last?.url?.path, "/auth/v1/user/signout")
-    }
-
-    func testWeChatDoesNotRetryOrCreateAccountForAnUnboundIdentity() async throws {
-        let transport = AccountTransportStub([(404, #"{"ok":false,"reason":"wechat_binding_required"}"#)])
-        let service = YunlefunAccountService(transport: { try await transport.send($0) })
-        do {
-            _ = try await service.signInWithWeChat(code: "wechat-code", deviceID: "installation")
-            XCTFail("Unbound identity returned a session")
-        } catch WeChatAccountError.bindingRequired {}
-        let requests = await transport.requests
-        XCTAssertEqual(requests.count, 1)
+        XCTAssertTrue(requests.isEmpty)
     }
 
     func testProfileDecodesAvatarWithoutRequiringItForLogin() throws {
         let profile = try JSONDecoder().decode(YunlefunAccount.self, from: Data(#"{"sub":"user-1","name":"云游君","picture":"https://images.example/avatar.png"}"#.utf8))
         XCTAssertEqual(profile.avatarURL?.absoluteString, "https://images.example/avatar.png")
+        let preferredOnly = try JSONDecoder().decode(YunlefunAccount.self, from: Data(#"{"sub":"user-1","preferred_username":"chef"}"#.utf8))
+        XCTAssertEqual(preferredOnly.displayName, "chef")
         let legacy = try JSONDecoder().decode(YunlefunAccount.self, from: Data(#"{"sub":"user-1"}"#.utf8))
         XCTAssertNil(legacy.avatarURL)
         var account = profile
@@ -1097,39 +896,6 @@ final class YunlefunAccountServiceTests: XCTestCase {
             account.picture = picture
             XCTAssertNil(account.avatarURL)
         }
-    }
-
-    func testRefreshCannotSwitchToAnotherSubject() async {
-        let transport = AccountTransportStub([(200, #"{"access_token":"access","refresh_token":"refresh","sub":"other-user","expires_in":7200}"#)])
-        let service = YunlefunAccountService(transport: { try await transport.send($0) })
-        do {
-            _ = try await service.refresh(AccountServiceStub().credential)
-            XCTFail("Refresh switched identity")
-        } catch { XCTAssertTrue(error is YunlefunAccountError) }
-        let requests = await transport.requests
-        XCTAssertEqual(requests.first?.url?.path, "/auth/v1/token")
-    }
-
-    func testExchangeAndCustomSignInUseDocumentedEndpoints() async throws {
-        let transport = AccountTransportStub([
-            (200, #"{"ok":true,"ticket":"single-use-ticket"}"#),
-            (200, #"{"access_token":"access","refresh_token":"refresh","sub":"user-1","expires_in":7200}"#),
-            (200, #"{"sub":"user-1","name":"云游君","status":"ACTIVE"}"#),
-        ])
-        let service = YunlefunAccountService(transport: { try await transport.send($0) })
-        let credential = try await service.signIn(fields: ["action": "exchangeSsoCode", "code": "one-time-code"], deviceID: "installation")
-        let account = try await service.account(credential)
-        XCTAssertEqual(account.id, "user-1")
-        let requests = await transport.requests
-        XCTAssertEqual(requests[0].url?.absoluteString, "https://api.yunle.fun/sso-ticket")
-        XCTAssertEqual(requests[0].value(forHTTPHeaderField: "Origin"), "https://cook.yunyoujun.cn")
-        XCTAssertNil(requests[0].value(forHTTPHeaderField: "Authorization"))
-        XCTAssertEqual(requests[1].url?.path, "/auth/v1/signin/custom")
-        let body = try JSONSerialization.jsonObject(with: requests[1].httpBody!) as! [String: String]
-        XCTAssertEqual(body, ["provider_id": "custom", "ticket": "single-use-ticket"])
-        XCTAssertEqual(requests[2].httpMethod, "GET")
-        XCTAssertEqual(requests[2].value(forHTTPHeaderField: "Authorization"), "Bearer access")
-        XCTAssertEqual(requests[2].value(forHTTPHeaderField: "x-device-id"), "installation")
     }
 
     func testAuthenticatedProfileAllowsOptionalAndDocumentedUsableStatuses() async throws {
@@ -1165,9 +931,9 @@ final class YunlefunAccountServiceTests: XCTestCase {
         }
     }
 
-    func testRejectsRedirectsAndUnexpectedSessionInExchangeResponse() async {
-        for response in [(302, #"{"ok":true,"ticket":"ticket"}"#),
-                         (200, #"{"ok":true,"ticket":"ticket","access_token":"secret"}"#)] {
+    func testRejectsRedirectsAndMalformedTokenResponse() async {
+        for response in [(302, #"{"access_token":"access","refresh_token":"refresh","sub":"user-1","expires_in":3600}"#),
+                         (200, #"{"access_token":"access"}"#)] {
             let transport = AccountTransportStub([response])
             let service = YunlefunAccountService(transport: { try await transport.send($0) })
             do {

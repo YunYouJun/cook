@@ -1,5 +1,29 @@
-import type { AcquisitionContext, AcquisitionTouch } from '@yunlefun/sso'
-import { sanitizeAcquisitionContext } from '@yunlefun/sso'
+export interface AcquisitionTouch {
+  capturedAt: number
+  landingHost: string
+  landingPath: string
+  referrerHost: string
+  utmSource: string
+  utmMedium: string
+  utmCampaign: string
+}
+
+export interface AcquisitionContext {
+  version: 1
+  firstTouch: AcquisitionTouch
+  registerTouch: AcquisitionTouch
+}
+
+const ACQUISITION_MAX_BYTES = 4096
+
+function hasControlChar(input: string): boolean {
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i)
+    if (code <= 0x1F || (code >= 0x7F && code <= 0x9F))
+      return true
+  }
+  return false
+}
 
 const FIRST_TOUCH_KEY = 'cook:acquisition:v1:first-touch'
 const REGISTER_TOUCH_KEY = 'cook:acquisition:v1:register-touch'
@@ -142,4 +166,69 @@ function readReferrerHost(input: string, landingHost: string): string {
 function readUtm(input: string | null): string {
   const value = input?.trim() ?? ''
   return value.length <= 120 && UTM_RE.test(value) ? value : ''
+}
+
+function isRecord(input: unknown): input is Record<string, unknown> {
+  return input !== null && typeof input === 'object' && !Array.isArray(input)
+}
+
+function sanitizeHost(input: unknown, allowEmpty: boolean): string | null {
+  if (typeof input !== 'string' || input.length > 253 || hasControlChar(input))
+    return null
+  if (input === '')
+    return allowEmpty ? '' : null
+  const host = input.toLowerCase()
+  if (!/^[a-z0-9.-]+$/.test(host) || host.startsWith('.') || host.endsWith('.') || host.split('.').some(label => !label || label.length > 63 || label.startsWith('-') || label.endsWith('-')))
+    return null
+  return new URL(`https://${host}`).hostname === host ? host : null
+}
+
+function sanitizePath(input: unknown): string | null {
+  if (typeof input !== 'string' || hasControlChar(input) || /%0[0-9a-f]|%1[0-9a-f]|%7f/i.test(input) || !input.startsWith('/') || input.startsWith('//') || input.includes('\\'))
+    return null
+  return input.split(/[?#]/, 1)[0]!.slice(0, 256)
+}
+
+function sanitizeUtm(input: unknown): string | null {
+  if (typeof input !== 'string' || input.length > 120 || hasControlChar(input) || !UTM_RE.test(input))
+    return null
+  return input.trim()
+}
+
+function sanitizeTouch(input: unknown): AcquisitionTouch | null {
+  if (!isRecord(input) || !Number.isSafeInteger(input.capturedAt) || Number(input.capturedAt) <= 0)
+    return null
+  const landingHost = sanitizeHost(input.landingHost, false)
+  const referrerHost = sanitizeHost(input.referrerHost, true)
+  const landingPath = sanitizePath(input.landingPath)
+  const utmSource = sanitizeUtm(input.utmSource)
+  const utmMedium = sanitizeUtm(input.utmMedium)
+  const utmCampaign = sanitizeUtm(input.utmCampaign)
+  if (landingHost === null || referrerHost === null || landingPath === null || utmSource === null || utmMedium === null || utmCampaign === null)
+    return null
+  return {
+    capturedAt: Number(input.capturedAt),
+    landingHost,
+    landingPath,
+    referrerHost,
+    utmSource,
+    utmMedium,
+    utmCampaign,
+  }
+}
+
+export function sanitizeAcquisitionContext(input: unknown): AcquisitionContext | null {
+  try {
+    if (!isRecord(input) || input.version !== 1)
+      return null
+    const firstTouch = sanitizeTouch(input.firstTouch)
+    const registerTouch = sanitizeTouch(input.registerTouch)
+    if (!firstTouch || !registerTouch)
+      return null
+    const context: AcquisitionContext = { version: 1, firstTouch, registerTouch }
+    return new TextEncoder().encode(JSON.stringify(context)).byteLength <= ACQUISITION_MAX_BYTES ? context : null
+  }
+  catch {
+    return null
+  }
 }

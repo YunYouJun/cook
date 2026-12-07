@@ -5,27 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, h, ref, shallowRef, watch } from 'vue'
 
 vi.unmock('vue')
-const { sdkApp, getSession } = vi.hoisted(() => {
-  const getSession = vi.fn()
-  const sdkApp = { auth: () => ({ getSession }) }
-  return {
-    sdkApp,
-    getSession,
-  }
-})
-vi.mock('@cloudbase/js-sdk/app', () => ({
-  default: { init: () => sdkApp },
-}))
-vi.mock('@cloudbase/js-sdk/auth', () => ({ registerAuth: vi.fn() }))
 
 describe('authenticated user data sync transports', () => {
   let wrapper: ReturnType<typeof mount> | undefined
+  const getAccessToken = vi.fn<() => Promise<string | null>>()
 
   beforeEach(() => {
     vi.resetModules()
     vi.useFakeTimers()
     localStorage.clear()
-    getSession.mockReset().mockResolvedValue({ data: { session: {} } })
+    getAccessToken.mockReset().mockResolvedValue(null)
     vi.stubGlobal('crypto', webcrypto)
     vi.stubGlobal('computed', computed)
     vi.stubGlobal('watch', watch)
@@ -45,12 +34,11 @@ describe('authenticated user data sync transports', () => {
   })
 
   async function openSyncStatus() {
-    const { getCloudbaseAccessToken } = await import('../apps/web/app/adapters/yunlefunAuth')
     const { useUserDataSync } = await import('../apps/web/app/composables/useUserDataSync')
     vi.stubGlobal('useYunlefunAuth', () => ({
       isAuthenticated: shallowRef(true),
       account: ref({ uid: 'u1' }),
-      getAccessToken: () => getCloudbaseAccessToken('test-environment'),
+      getAccessToken,
     }))
     wrapper = mount(defineComponent({
       setup() {
@@ -66,7 +54,7 @@ describe('authenticated user data sync transports', () => {
     const ownerDigest = createHash('sha256').update('u1').digest('hex')
     const actions: string[] = []
     const getToken = () => `test-access-token-${actions.length}`
-    getSession.mockImplementation(async () => ({ data: { session: { access_token: getToken() } } }))
+    getAccessToken.mockImplementation(async () => getToken())
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, request) => {
       expect(url).toBe('https://api.yunle.fun/cook-user-data')
       expect(request).toMatchObject({
@@ -89,7 +77,7 @@ describe('authenticated user data sync transports', () => {
     [401, '', '请重新登录后同步，本机记录已保留'],
     [403, '{"ok":false,"code":"MEMBERSHIP_REQUIRED"}', '跨平台同步需要有效的云乐坊会员，本机记录已保留'],
   ] as const)('preserves HTTP %i failures without retrying', async (status, body, message) => {
-    getSession.mockResolvedValue({ data: { session: { access_token: 'test-access-token' } } })
+    getAccessToken.mockResolvedValue('test-access-token')
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(body, { status }))
     vi.stubGlobal('fetch', fetcher)
     const page = await openSyncStatus()
@@ -110,7 +98,7 @@ describe('authenticated user data sync transports', () => {
   })
 
   it('retries a transient HTTP failure and reaches the synced state', async () => {
-    getSession.mockResolvedValue({ data: { session: { access_token: 'test-access-token' } } })
+    getAccessToken.mockResolvedValue('test-access-token')
     let calls = 0
     vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (_url, request) => {
       calls++

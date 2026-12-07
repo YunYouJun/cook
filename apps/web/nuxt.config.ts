@@ -133,16 +133,15 @@ export default defineNuxtConfig({
       feedbackRecipeVersion: createHash('sha256').update(readFileSync(new URL('../../packages/data/recipe.csv', import.meta.url))).digest('hex').slice(0, 12),
       clarityProjectId: process.env.NUXT_PUBLIC_CLARITY_PROJECT_ID ?? 'ks1ebw03i5',
       clarityDomains: process.env.NUXT_PUBLIC_CLARITY_DOMAINS ?? 'cook.yunyoujun.cn,cook.yunle.fun',
-      yunlefunCloudbaseEnv: process.env.NUXT_PUBLIC_YUNLEFUN_CLOUDBASE_ENV || 'yunlefun-8g7ybcxc7345c490',
-      yunlefunSsoClientId: process.env.NUXT_PUBLIC_YUNLEFUN_SSO_CLIENT_ID || 'cook-web',
-      yunlefunSsoExchangeUrl: process.env.NUXT_PUBLIC_YUNLEFUN_SSO_EXCHANGE_URL || 'https://api.yunle.fun/sso-ticket',
-      yunlefunSsoOrigin: process.env.NUXT_PUBLIC_YUNLEFUN_SSO_ORIGIN || 'https://www.yunle.fun',
-      yunlefunSsoRedirectUri: process.env.NUXT_PUBLIC_YUNLEFUN_SSO_REDIRECT_URI || 'https://cook.yunyoujun.cn/auth/callback',
-      yunlefunSsoRedirectUris: process.env.NUXT_PUBLIC_YUNLEFUN_SSO_REDIRECT_URIS || [
-        process.env.NUXT_PUBLIC_YUNLEFUN_SSO_REDIRECT_URI || 'https://cook.yunyoujun.cn/auth/callback',
+      yunlefunAuthIssuer: process.env.NUXT_PUBLIC_YUNLEFUN_AUTH_ISSUER || 'https://auth.yunle.fun/api/auth',
+      yunlefunAuthResource: process.env.NUXT_PUBLIC_YUNLEFUN_AUTH_RESOURCE || 'https://api.yunle.fun',
+      yunlefunAuthClientId: process.env.NUXT_PUBLIC_YUNLEFUN_AUTH_CLIENT_ID || process.env.NUXT_PUBLIC_YUNLEFUN_SSO_CLIENT_ID || 'cook-web',
+      yunlefunAuthRedirectUri: process.env.NUXT_PUBLIC_YUNLEFUN_AUTH_REDIRECT_URI || process.env.NUXT_PUBLIC_YUNLEFUN_SSO_REDIRECT_URI || 'https://cook.yunyoujun.cn/auth/callback',
+      yunlefunAuthRedirectUris: process.env.NUXT_PUBLIC_YUNLEFUN_AUTH_REDIRECT_URIS || process.env.NUXT_PUBLIC_YUNLEFUN_SSO_REDIRECT_URIS || [
+        process.env.NUXT_PUBLIC_YUNLEFUN_AUTH_REDIRECT_URI || process.env.NUXT_PUBLIC_YUNLEFUN_SSO_REDIRECT_URI || 'https://cook.yunyoujun.cn/auth/callback',
         'https://cook.yunle.fun/auth/callback',
       ].join(','),
-      yunlefunSsoScope: process.env.NUXT_PUBLIC_YUNLEFUN_SSO_SCOPE || 'identity:bootstrap',
+      yunlefunAuthScope: process.env.NUXT_PUBLIC_YUNLEFUN_AUTH_SCOPE || 'openid profile email offline_access',
     },
   },
 
@@ -183,9 +182,6 @@ export default defineNuxtConfig({
   },
 
   vite: {
-    optimizeDeps: {
-      include: ['@cloudbase/js-sdk/app', '@cloudbase/js-sdk/auth', '@cloudbase/js-sdk/functions'],
-    },
     plugins: [
       {
         name: 'cook:ionic-components-tree-shaking',

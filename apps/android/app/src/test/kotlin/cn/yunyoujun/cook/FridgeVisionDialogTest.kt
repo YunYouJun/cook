@@ -714,15 +714,15 @@ class FridgeVisionDialogTest {
             method: String, url: String, headers: Map<String, String>, jsonBody: String?,
             maxResponseBytes: Int, connectTimeoutMs: Int, readTimeoutMs: Int,
         ): HttpResponsePayload {
-            if (url.endsWith("/token")) {
+            if (url == YunlefunAccountService.TOKEN_URL) {
                 refreshes.incrementAndGet()
                 return HttpResponsePayload(
                     200,
                     """{"access_token":"refreshed-token","refresh_token":"next-refresh","sub":"fixture-member","expires_in":3600}""",
                 )
             }
-            if (url.endsWith("/user/signout")) return HttpResponsePayload(200, "{}")
-            if (url == MembershipService.FUNCTIONS_GATEWAY + "account-api") {
+            if (url == YunlefunAccountService.REVOKE_URL) return HttpResponsePayload(200, "{}")
+            if (url == MembershipService.ACCOUNT_ME_URL) {
                 val active = accountMember ?: member
                 val expiry = if (active) "4070908800000" else "null"
                 return HttpResponsePayload(200, """{"membership":{"isActive":$active,"expireAt":$expiry}}""")

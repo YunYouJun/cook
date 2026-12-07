@@ -1,7 +1,10 @@
 ignoreWorkspaceRootCheck: true
 blockExoticSubdeps: true
+
 minimumReleaseAge: 1440
 minimumReleaseAgeExcludePrune: true
+minimumReleaseAgeExclude:
+  - '@yunlefun/auth@0.2.0'
 
 trustPolicy: no-downgrade
 trustPolicyExclude:

@@ -1,164 +1,119 @@
-import type { AcquisitionContext, SsoAuthorizationResult } from '@yunlefun/sso'
+import type { BrowserAuthClient } from '@yunlefun/auth'
 import type { YunlefunSsoConfig } from '../apps/web/app/utils/yunlefunSsoConfig'
-import { SsoIdentityAdoptionError } from '@yunlefun/sso/browser'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  createCloudbaseIdentityAdapter,
+  createCookBrowserAuthClient,
+  createOidcIdentityAdapter,
   createWebYunlefunAuthorizationAdapter,
+  normalizeOidcAccount,
 } from '../apps/web/app/adapters/yunlefunAuth'
 
 const config: YunlefunSsoConfig = {
-  cloudbaseEnv: 'yunlefun-production',
-  exchange: {
-    exchangeUrl: 'https://api.yunle.fun/sso-ticket',
-  },
-  redirect: {
-    clientId: 'cook-web',
-    redirectUri: 'https://cook.yunyoujun.cn/auth/callback',
-    scope: ['identity:bootstrap'],
-    ssoOrigin: 'https://www.yunle.fun',
-  },
-}
-
-const hostAuthorization: SsoAuthorizationResult = {
-  ok: true,
   clientId: 'cook-web',
-  code: 'c'.repeat(43),
-  codeVerifier: 'v'.repeat(43),
-  issuer: 'https://www.yunle.fun',
-  nonce: 'n'.repeat(43),
+  issuer: 'https://auth.yunle.fun/api/auth',
   redirectUri: 'https://cook.yunyoujun.cn/auth/callback',
-  scope: ['identity:bootstrap'],
+  resource: 'https://api.yunle.fun',
+  scope: 'openid profile email offline_access',
 }
 
-const touch = {
-  capturedAt: 1000,
-  landingHost: 'cook.yunle.fun',
-  landingPath: '/random',
-  referrerHost: 'www.baidu.com',
-  utmSource: 'baidu',
-  utmMedium: 'organic',
-  utmCampaign: '',
-}
-const acquisition: AcquisitionContext = { version: 1, firstTouch: touch, registerTouch: touch }
-
-describe('web authorization adapter', () => {
-  it('passes the same captured context to host authorization and redirect fallback', async () => {
-    const requestHostAuthorization = vi.fn(async () => null)
-    const startRedirect = vi.fn()
-    const adapter = createWebYunlefunAuthorizationAdapter(config, {
-      readAcquisition: () => acquisition,
-      requestHostAuthorization,
-      startRedirect,
-    })
-    await adapter.start()
-    expect(requestHostAuthorization).toHaveBeenCalledWith({ ...config.redirect, prompt: 'consent', acquisition })
-    expect(startRedirect).toHaveBeenCalledWith({ ...config.redirect, acquisition })
-  })
-
-  it('uses the YunLeFun host consent sheet without starting a redirect', async () => {
-    const requestHostAuthorization = vi.fn(async () => hostAuthorization)
-    const startRedirect = vi.fn()
-    const adapter = createWebYunlefunAuthorizationAdapter(config, {
-      requestHostAuthorization,
-      startRedirect,
-    })
-
-    await expect(adapter.start()).resolves.toEqual(hostAuthorization)
-    expect(requestHostAuthorization).toHaveBeenCalledWith({
-      ...config.redirect,
-      prompt: 'consent',
-    })
-    expect(startRedirect).not.toHaveBeenCalled()
-  })
-
-  it('falls back to the top-level web redirect outside the YunLeFun host', async () => {
-    const startRedirect = vi.fn()
-    const adapter = createWebYunlefunAuthorizationAdapter(config, {
-      requestHostAuthorization: async () => null,
-      startRedirect,
-    })
-
-    await expect(adapter.start()).resolves.toBeNull()
-    expect(startRedirect).toHaveBeenCalledWith(config.redirect)
-  })
-
-  it('does not bypass an explicit host denial with a web redirect', async () => {
-    const startRedirect = vi.fn()
-    const adapter = createWebYunlefunAuthorizationAdapter(config, {
-      requestHostAuthorization: async () => {
-        throw new SsoIdentityAdoptionError(
-          'Host authorization was denied',
-          'access_denied',
-        )
-      },
-      startRedirect,
-    })
-
-    await expect(adapter.start()).resolves.toEqual({
-      ok: false,
-      reason: 'access_denied',
-    })
-    expect(startRedirect).not.toHaveBeenCalled()
-  })
-})
-
-describe('cloudbase identity adapter', () => {
-  const sessionKey = `credentials_${config.cloudbaseEnv}`
-  const getSession = vi.fn(async () => ({ data: { session: null } }))
-  const getAuth = vi.fn(async () => ({
-    getSession,
-    getUser: async () => ({ data: { user: null } }),
-    signInWithCustomTicket: async () => ({}),
-    signOut: async () => {},
-  }))
-
+describe('web OAuth 2.1 authorization and identity adapters', () => {
   beforeEach(() => {
-    localStorage.removeItem(sessionKey)
-    sessionStorage.removeItem(sessionKey)
-    getAuth.mockClear()
-    getSession.mockClear()
+    localStorage.clear()
+    sessionStorage.clear()
   })
 
   afterEach(() => {
     vi.restoreAllMocks()
-    localStorage.removeItem(sessionKey)
-    sessionStorage.removeItem(sessionKey)
+    localStorage.clear()
+    sessionStorage.clear()
   })
 
-  it('skips SDK loading when the browser has no CloudBase credentials', async () => {
-    const identity = createCloudbaseIdentityAdapter(config, { getAuth })
-    await expect(identity.restore()).resolves.toBeNull()
-    expect(getAuth).not.toHaveBeenCalled()
-  })
-
-  it.each(['localStorage', 'sessionStorage'] as const)('restores older sessions from %s using the SDK', async (storage) => {
-    window[storage].setItem(sessionKey, 'legacy session fixture')
-    const identity = createCloudbaseIdentityAdapter(config, { getAuth })
-    await expect(identity.restore()).resolves.toBeNull()
-    expect(getAuth).toHaveBeenCalledExactlyOnceWith(config.cloudbaseEnv)
-    expect(getSession).toHaveBeenCalledOnce()
-  })
-
-  it('lets the SDK handle browsers that block storage reads', async () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementationOnce(() => {
-      throw new DOMException('Storage unavailable', 'SecurityError')
+  it('starts an OAuth 2.1 redirect with the configured client, resource, and callback', async () => {
+    const navigated: string[] = []
+    const client = createCookBrowserAuthClient(config, {
+      navigate: url => navigated.push(url),
     })
-    const identity = createCloudbaseIdentityAdapter(config, { getAuth })
-    await expect(identity.restore()).resolves.toBeNull()
-    expect(getAuth).toHaveBeenCalledExactlyOnceWith(config.cloudbaseEnv)
+    const readAcquisition = vi.fn(() => null)
+    const adapter = createWebYunlefunAuthorizationAdapter(client, { readAcquisition })
+
+    await expect(adapter.start()).resolves.toBeNull()
+    expect(readAcquisition).toHaveBeenCalledOnce()
+    expect(navigated).toHaveLength(1)
+    const authUrl = new URL(navigated[0]!)
+    expect(authUrl.origin + authUrl.pathname).toBe('https://auth.yunle.fun/api/auth/oauth2/authorize')
+    expect(authUrl.searchParams.get('client_id')).toBe('cook-web')
+    expect(authUrl.searchParams.get('redirect_uri')).toBe('https://cook.yunyoujun.cn/auth/callback')
+    expect(authUrl.searchParams.get('resource')).toBe('https://api.yunle.fun')
+    expect(authUrl.searchParams.get('code_challenge_method')).toBe('S256')
   })
 
-  it('rejects a sign-out response that contains a CloudBase error', async () => {
-    const identity = createCloudbaseIdentityAdapter(config, {
-      getAuth: async () => ({
-        getSession: async () => ({ data: { session: null } }),
-        getUser: async () => ({ data: { user: null } }),
-        signInWithCustomTicket: async () => ({}),
-        signOut: async () => ({ error: new Error('remote sign-out failed') }),
+  it('skips userinfo fetches during restore when no OAuth session is stored', async () => {
+    const fetchUserInfo = vi.fn()
+    const fakeClient = {
+      getSession: () => null,
+      fetchUserInfo,
+    } as unknown as BrowserAuthClient
+    const identity = createOidcIdentityAdapter(fakeClient)
+
+    await expect(identity.restore()).resolves.toBeNull()
+    expect(fetchUserInfo).not.toHaveBeenCalled()
+  })
+
+  it('restores and normalizes OIDC userinfo when a stored session exists', async () => {
+    const fakeClient = {
+      getSession: () => ({
+        accessToken: 'a'.repeat(32),
+        refreshToken: 'r'.repeat(32),
+        expiresAt: Date.now() + 3_600_000,
       }),
-    })
+      fetchUserInfo: vi.fn(async () => ({
+        userId: 'user-42',
+        name: '云游君',
+        preferredUsername: 'yunyoujun',
+        picture: 'https://avatars.yunle.fun/u42.png',
+        raw: {},
+      })),
+    } as unknown as BrowserAuthClient
+    const identity = createOidcIdentityAdapter(fakeClient)
 
-    await expect(identity.signOut()).rejects.toThrow('CloudBase sign-out failed')
+    await expect(identity.restore()).resolves.toEqual({
+      uid: 'user-42',
+      displayName: '云游君',
+      avatarUrl: 'https://avatars.yunle.fun/u42.png',
+    })
+  })
+
+  it('delegates signOut to browser client logout', async () => {
+    const logout = vi.fn(() => 'https://auth.yunle.fun/logout')
+    const fakeClient = {
+      logout,
+    } as unknown as BrowserAuthClient
+    const identity = createOidcIdentityAdapter(fakeClient)
+
+    await expect(identity.signOut()).resolves.toBeUndefined()
+    expect(logout).toHaveBeenCalledWith({ localOnly: false })
+  })
+
+  it('maps callback access_denied errors to controller failure reason', async () => {
+    const fakeClient = {
+      completeCallback: vi.fn(async () => ({ ok: false, error: 'access_denied' })),
+    } as unknown as BrowserAuthClient
+    const adapter = createWebYunlefunAuthorizationAdapter(fakeClient)
+
+    await expect(adapter.consumeInitial()).resolves.toEqual({
+      ok: false,
+      reason: 'access_denied',
+    })
+  })
+
+  it('falls back to preferredUsername, email, or uid prefix when normalizing userinfo', () => {
+    expect(normalizeOidcAccount({ userId: 'abcdefgh12345', raw: {} })).toEqual({
+      uid: 'abcdefgh12345',
+      displayName: 'abcdefgh',
+    })
+    expect(normalizeOidcAccount({ userId: 'u1', preferredUsername: 'chef', raw: {} })).toEqual({
+      uid: 'u1',
+      displayName: 'chef',
+    })
   })
 })

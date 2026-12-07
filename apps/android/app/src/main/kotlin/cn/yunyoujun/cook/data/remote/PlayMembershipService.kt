@@ -171,7 +171,7 @@ internal class PlayMembershipService(
         if (!credential.isValid()) throw YunlefunAccountException.ExpiredSession()
         val response = transport.request(
             method = "POST",
-            url = MembershipService.FUNCTIONS_GATEWAY + ledger.endpoint,
+            url = MembershipService.API_BASE + ledger.endpoint,
             headers = mapOf("Authorization" to "Bearer ${credential.accessToken}"),
             jsonBody = buildJsonObject {
                 put("action", action)

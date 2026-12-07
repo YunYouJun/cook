@@ -1,7 +1,4 @@
-import type {
-  SsoAuthorizationResult,
-  SsoRedirectResult,
-} from '@yunlefun/sso'
+import type { CompleteBrowserCallbackResult } from '@yunlefun/auth'
 
 export interface YunlefunAccount {
   avatarUrl?: string
@@ -23,9 +20,17 @@ export interface YunlefunAuthSnapshot {
   status: YunlefunAuthStatus
 }
 
+export type YunlefunAuthorizationSuccess = Extract<CompleteBrowserCallbackResult, { ok: true }>
+
+export type YunlefunAuthorizationFailureReason
+  = | 'access_denied'
+    | 'invalid_request'
+    | 'not_authenticated'
+    | 'server_error'
+
 export type YunlefunAuthorizationResult
-  = | SsoAuthorizationResult
-    | Extract<SsoRedirectResult, { ok: false }>
+  = | YunlefunAuthorizationSuccess
+    | { ok: false, reason: YunlefunAuthorizationFailureReason }
 
 export interface YunlefunAuthorizationAdapter {
   consumeInitial: () => Promise<YunlefunAuthorizationResult | null>
@@ -33,7 +38,7 @@ export interface YunlefunAuthorizationAdapter {
 }
 
 export interface YunlefunIdentityAdapter {
-  adopt: (authorization: SsoAuthorizationResult) => Promise<YunlefunAccount | null>
+  adopt: (authorization: YunlefunAuthorizationSuccess) => Promise<YunlefunAccount | null>
   restore: () => Promise<YunlefunAccount | null>
   signOut: () => Promise<void>
 }
@@ -151,10 +156,10 @@ export function createYunlefunAuthController(
     }
   }
 
-  async function adopt(result: SsoAuthorizationResult): Promise<void> {
+  async function adopt(result: YunlefunAuthorizationSuccess): Promise<void> {
     const account = await options.identity.adopt(result)
     if (!account)
-      throw new Error('SSO identity is unavailable')
+      throw new Error('OAuth identity is unavailable')
 
     update({
       account,
@@ -163,7 +168,7 @@ export function createYunlefunAuthController(
     })
   }
 
-  function applyFailure(reason: Extract<SsoRedirectResult, { ok: false }>['reason']): void {
+  function applyFailure(reason: YunlefunAuthorizationFailureReason): void {
     if (reason === 'not_authenticated') {
       update({
         account: null,

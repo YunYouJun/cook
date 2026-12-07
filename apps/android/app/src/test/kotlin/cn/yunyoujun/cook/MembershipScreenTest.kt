@@ -98,7 +98,8 @@ class MembershipScreenTest {
                 method: String, url: String, headers: Map<String, String>, jsonBody: String?,
                 maxResponseBytes: Int, connectTimeoutMs: Int, readTimeoutMs: Int,
             ): HttpResponsePayload {
-                assertEquals(MembershipService.FUNCTIONS_GATEWAY + "account-api", url)
+                assertEquals(MembershipService.ACCOUNT_ME_URL, url)
+                assertEquals("GET", method)
                 requests.incrementAndGet()
                 return HttpResponsePayload(200, """{"membership":{"isActive":true,"expireAt":$expiry}}""")
             }
@@ -154,20 +155,13 @@ class MembershipScreenTest {
                 maxResponseBytes: Int, connectTimeoutMs: Int, readTimeoutMs: Int,
             ): HttpResponsePayload = when (url) {
                 YunlefunAccountWebHandoff.ENDPOINT -> HttpResponsePayload(200, """{"supported":true,"systemBrowser":true}""")
-                "${MembershipService.FUNCTIONS_GATEWAY}account-api" -> {
+                MembershipService.ACCOUNT_ME_URL -> {
                     val value = expiry.get()
                     if (blockRestore.get()) {
                         restoreStarted.complete(Unit)
                         finishRestore.await()
                     }
                     HttpResponsePayload(200, """{"membership":{"isActive":${value > 0},"expireAt":$value}}""")
-                }
-                YunlefunAccountService.TICKET_URL -> {
-                    val fields = Json.parseToJsonElement(requireNotNull(jsonBody)).jsonObject
-                    assertEquals("approveCookWebHandoff", fields.getValue("action").jsonPrimitive.content)
-                    assertEquals(binding, fields.getValue("binding").jsonPrimitive.content)
-                    approvals.incrementAndGet()
-                    HttpResponsePayload(200, """{"ok":true}""")
                 }
                 else -> error("Unexpected URL $url")
             }
@@ -329,7 +323,7 @@ class MembershipScreenTest {
                 method: String, url: String, headers: Map<String, String>, jsonBody: String?,
                 maxResponseBytes: Int, connectTimeoutMs: Int, readTimeoutMs: Int,
             ): HttpResponsePayload = when (url) {
-                MembershipService.FUNCTIONS_GATEWAY + PlayLedger.PRODUCTION.endpoint -> {
+                MembershipService.API_BASE + PlayLedger.PRODUCTION.endpoint -> {
                     val request = Json.parseToJsonElement(requireNotNull(jsonBody)).jsonObject
                     val action = request["action"]?.jsonPrimitive?.content
                     val unavailable = action == "verifyPurchase" || (action == "getCapabilities" && capabilitiesUnavailable.get())
@@ -361,11 +355,11 @@ class MembershipScreenTest {
                         """{"application":"cook","packageName":"fun.yunle.cook","ledgerEnvironment":"Production","accountMarker":"$marker",$payload}""",
                     )
                 }
-                MembershipService.FUNCTIONS_GATEWAY + "account-api" -> {
+                MembershipService.ACCOUNT_ME_URL -> {
                     val value = expiry.get()
                     HttpResponsePayload(200, """{"membership":{"isActive":${value > 0},"expireAt":$value}}""")
                 }
-                YunlefunAccountService.GATEWAY + "user/signout" -> HttpResponsePayload(200, "{}")
+                YunlefunAccountService.REVOKE_URL -> HttpResponsePayload(200, "{}")
                 else -> error("Unexpected membership request")
             }
         }

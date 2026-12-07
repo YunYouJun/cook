@@ -3,12 +3,11 @@ import { resolveYunlefunSsoConfig } from '../apps/web/app/utils/yunlefunSsoConfi
 
 const validConfig = {
   clientId: 'cook-web',
-  cloudbaseEnv: 'yunlefun-8g7ybcxc7345c490',
-  exchangeUrl: 'https://api.yunle.fun/sso-ticket',
+  issuer: 'https://auth.yunle.fun/api/auth',
   redirectUri: 'https://cook.yunyoujun.cn/auth/callback',
   redirectUris: 'https://cook.yunyoujun.cn/auth/callback,https://cook.yunle.fun/auth/callback',
-  scope: 'identity:bootstrap',
-  ssoOrigin: 'https://www.yunle.fun',
+  resource: 'https://api.yunle.fun',
+  scope: 'openid profile email offline_access',
 }
 
 describe('resolveYunlefunSsoConfig', () => {
@@ -18,16 +17,11 @@ describe('resolveYunlefunSsoConfig', () => {
     })).toEqual({
       ok: true,
       config: {
-        cloudbaseEnv: 'yunlefun-8g7ybcxc7345c490',
-        exchange: {
-          exchangeUrl: 'https://api.yunle.fun/sso-ticket',
-        },
-        redirect: {
-          clientId: 'cook-web',
-          redirectUri: 'https://cook.yunyoujun.cn/auth/callback',
-          scope: ['identity:bootstrap'],
-          ssoOrigin: 'https://www.yunle.fun',
-        },
+        clientId: 'cook-web',
+        issuer: 'https://auth.yunle.fun/api/auth',
+        redirectUri: 'https://cook.yunyoujun.cn/auth/callback',
+        resource: 'https://api.yunle.fun',
+        scope: 'openid profile email offline_access',
       },
     })
   })
@@ -38,10 +32,10 @@ describe('resolveYunlefunSsoConfig', () => {
     })).toMatchObject({
       ok: true,
       config: {
-        redirect: {
-          clientId: 'cook-web',
-          redirectUri: 'https://cook.yunle.fun/auth/callback',
-        },
+        clientId: 'cook-web',
+        issuer: 'https://auth.yunle.fun/api/auth',
+        redirectUri: 'https://cook.yunle.fun/auth/callback',
+        resource: 'https://api.yunle.fun',
       },
     })
   })

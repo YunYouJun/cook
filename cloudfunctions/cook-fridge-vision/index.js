@@ -4,8 +4,8 @@ const { AppleIAPAuthError, authorizationHeaders, createAppleJWSVerifier, parseAu
 const { VisionError, cleanupExpiredQuota, reserveQuota } = require('./quota')
 
 const ENV_ID = 'yunlefun-8g7ybcxc7345c490'
-const IDENTITY_URL = `https://${ENV_ID}.api.tcloudbasegateway.com/auth/v1/user/me`
-const ACCOUNT_URL = `https://${ENV_ID}.api.tcloudbasegateway.com/v1/functions/account-api`
+const IDENTITY_URL = 'https://auth.yunle.fun/api/auth/oauth2/userinfo'
+const ACCOUNT_URL = 'https://api.yunle.fun/v1/account/me'
 const PROVIDERS = Object.freeze({
   qwen: { url: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', model: 'qwen-vl-plus', apiKeyVariable: 'COOK_FRIDGE_VISION_API_KEY' },
   deepseek: { url: 'https://api.deepseek.com/chat/completions', model: 'deepseek-flash', apiKeyVariable: 'COOK_FRIDGE_VISION_DEEPSEEK_API_KEY' },
@@ -169,9 +169,8 @@ function createAdapters({ apiKey, provider }, fetchImpl = globalThis.fetch, getM
     },
     async readMembership(token) {
       const http = await fixedFetch(ACCOUNT_URL, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'getAccount' }),
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
       }, 5000)
       if (http.status === 401)
         throw new VisionError('LOGIN_REQUIRED')

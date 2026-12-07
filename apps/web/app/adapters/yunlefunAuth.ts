@@ -1,241 +1,130 @@
 import type {
-  AcquisitionContext,
-  SsoAuthorizationResult,
-} from '@yunlefun/sso'
-import type { CloudbaseRuntime } from './cloudbase'
+  AuthFetch,
+  AuthStorage,
+  BrowserAuthClient,
+  VerifiedUserInfo,
+} from '@yunlefun/auth'
+import type { AcquisitionContext } from '~/utils/acquisition'
 import type {
   YunlefunAccount,
   YunlefunAuthorizationAdapter,
+  YunlefunAuthorizationFailureReason,
   YunlefunIdentityAdapter,
 } from '~/utils/yunlefunAuth'
 import type { YunlefunSsoConfig } from '~/utils/yunlefunSsoConfig'
-import {
-  adoptSsoCode,
-  consumeSsoRedirect,
-  startSsoRedirect,
-} from '@yunlefun/sso'
-import {
-  requestHostSsoAuthorization,
-  SsoIdentityAdoptionError,
-} from '@yunlefun/sso/browser'
+import { createBrowserAuthClient } from '@yunlefun/auth'
 import { readCookAcquisition } from '~/utils/acquisition'
 
-interface CloudbaseUser {
-  avatar_url?: string
-  email?: string
-  id?: string
-  is_anonymous?: boolean
-  name?: string
-  phone?: string
-  phone_number?: string
-  picture?: string
-  sub?: string
-  uid?: string
-  user_metadata?: Record<string, unknown>
-  username?: string
-}
-
-interface CloudbaseSession {
-  access_token?: string
-  user?: CloudbaseUser
-}
-
-export interface CloudbaseAuthClient {
-  getSession: () => Promise<{
-    data?: { session?: CloudbaseSession | null }
-    error?: unknown
-  }>
-  getUser: () => Promise<{
-    data?: { user?: CloudbaseUser | null }
-    error?: unknown
-  }>
-  signInWithCustomTicket: (getTicket: () => Promise<string>) => Promise<unknown>
-  signOut: () => Promise<unknown>
-}
-
-/** Calls a cloud function with the signed-in session and resolves its `result`. */
-export type CloudbaseFunctionCaller = (name: string, data: Record<string, unknown>) => Promise<unknown>
-
-export interface CloudbaseApp {
-  auth: (options?: { persistence: 'session' }) => CloudbaseAuthClient
-}
-
-export interface CloudbaseIdentityDependencies {
-  getAuth?: (env: string) => Promise<CloudbaseAuthClient>
-}
-
-export interface WebYunlefunAuthorizationDependencies {
-  requestHostAuthorization?: typeof requestHostSsoAuthorization
-  startRedirect?: typeof startSsoRedirect
+export interface WebAuthClientDependencies {
+  fetch?: AuthFetch
+  navigate?: (url: string) => void
   readAcquisition?: () => AcquisitionContext | null
+  storage?: AuthStorage | null
+  transactionStorage?: AuthStorage
 }
 
-let cachedCloudbaseEnv = ''
-let cachedCloudbase: Promise<CloudbaseRuntime> | undefined
-let cachedCloudbaseAuth: CloudbaseAuthClient | undefined
+export function createCookBrowserAuthClient(
+  config: YunlefunSsoConfig,
+  dependencies: WebAuthClientDependencies = {},
+): BrowserAuthClient {
+  return createBrowserAuthClient({
+    clientId: config.clientId,
+    issuer: config.issuer,
+    resource: config.resource,
+    redirectUri: config.redirectUri,
+    scope: config.scope,
+    storage: dependencies.storage !== undefined ? dependencies.storage : safeWebStorage('localStorage'),
+    transactionStorage: dependencies.transactionStorage ?? safeWebStorage('sessionStorage'),
+    autoLogin: 'off',
+    stripPlaceholderEmail: true,
+    ...(dependencies.fetch ? { fetch: dependencies.fetch } : {}),
+    ...(dependencies.navigate ? { navigate: dependencies.navigate } : {}),
+  })
+}
 
 export function createWebYunlefunAuthorizationAdapter(
-  config: YunlefunSsoConfig,
-  dependencies: WebYunlefunAuthorizationDependencies = {},
+  client: BrowserAuthClient,
+  dependencies: Pick<WebAuthClientDependencies, 'readAcquisition'> = {},
 ): YunlefunAuthorizationAdapter {
-  const requestHostAuthorization
-    = dependencies.requestHostAuthorization ?? requestHostSsoAuthorization
-  const startRedirect = dependencies.startRedirect ?? startSsoRedirect
+  const readAcquisition = dependencies.readAcquisition ?? readCookAcquisition
 
   return {
-    consumeInitial: async () => consumeSsoRedirect(),
+    consumeInitial: async () => {
+      const result = await client.completeCallback()
+      if (!result)
+        return null
+      if (result.ok)
+        return result
+      return {
+        ok: false,
+        reason: mapOidcErrorReason(result.error),
+      }
+    },
     start: async () => {
-      const acquisition = (dependencies.readAcquisition ?? readCookAcquisition)()
-      const redirect = { ...config.redirect, ...(acquisition ? { acquisition } : {}) }
-      try {
-        const authorization = await requestHostAuthorization({
-          ...redirect,
-          prompt: 'consent',
-        })
-        if (authorization)
-          return authorization
-      }
-      catch (error) {
-        if (error instanceof SsoIdentityAdoptionError
-          && error.reason === 'access_denied') {
-          return {
-            ok: false,
-            reason: 'access_denied',
-          }
-        }
-        throw error
-      }
-
-      await startRedirect(redirect)
+      readAcquisition()
+      await client.login()
       return null
     },
   }
 }
 
-export function createCloudbaseIdentityAdapter(
-  config: YunlefunSsoConfig,
-  dependencies: CloudbaseIdentityDependencies = {},
-): YunlefunIdentityAdapter {
-  const loadAuth = dependencies.getAuth ?? getCloudbaseAuth
+export function createOidcIdentityAdapter(client: BrowserAuthClient): YunlefunIdentityAdapter {
   return {
-    adopt: async (authorization: SsoAuthorizationResult) => {
-      const auth = await loadAuth(config.cloudbaseEnv)
-      const adopted = await adoptSsoCode(auth, authorization, config.exchange)
-      return adopted ? readAuthenticatedAccount(auth) : null
+    adopt: async (authorization) => {
+      if (client.getSession()?.accessToken !== authorization.session.accessToken)
+        client.setSession(authorization.session)
+      const user = await client.fetchUserInfo()
+      return normalizeOidcAccount(user)
     },
     restore: async () => {
-      if (!hasStoredCloudbaseSession(config.cloudbaseEnv))
+      if (!client.getSession()?.accessToken)
         return null
-      const auth = await loadAuth(config.cloudbaseEnv)
-      return readAuthenticatedAccount(auth)
+      const user = await client.fetchUserInfo()
+      return normalizeOidcAccount(user)
     },
     signOut: async () => {
-      const auth = await loadAuth(config.cloudbaseEnv)
-      const result = await auth.signOut()
-      if (result && typeof result === 'object' && 'error' in result && result.error)
-        throw new Error('CloudBase sign-out failed')
+      client.logout({ localOnly: false })
     },
   }
 }
 
-function hasStoredCloudbaseSession(env: string): boolean {
-  // CloudBase v3 uses its environment ID as the default OAuth client ID.
-  // A stored value only triggers SDK loading. The SDK validates the session.
-  const key = `credentials_${env}`
-  try {
-    return window.localStorage.getItem(key) !== null || window.sessionStorage.getItem(key) !== null
-  }
-  catch {
-    // Storage can be restricted by the browser. Let the SDK handle that case.
-    return true
-  }
-}
-
-function getCloudbase(env: string): Promise<CloudbaseRuntime> {
-  if (cachedCloudbase) {
-    if (cachedCloudbaseEnv !== env)
-      return Promise.reject(new Error('CloudBase environment cannot change at runtime'))
-    return cachedCloudbase
-  }
-
-  cachedCloudbaseEnv = env
-  cachedCloudbase = (async () => {
-    const { initCloudbase } = await import('./cloudbase')
-    return initCloudbase(env)
-  })()
-  cachedCloudbase.catch(() => {
-    cachedCloudbase = undefined
-  })
-  return cachedCloudbase
-}
-
-async function getCloudbaseAuth(env: string): Promise<CloudbaseAuthClient> {
-  const { app } = await getCloudbase(env)
-  cachedCloudbaseAuth ??= app.auth({ persistence: 'session' })
-  return cachedCloudbaseAuth
-}
-
-/** Read the current SDK token on demand so it stays out of reactive state. */
-export async function getCloudbaseAccessToken(env: string): Promise<string | null> {
-  const auth = await getCloudbaseAuth(env)
-  const session = await readAuthenticatedSession(auth)
-  return session?.access_token ?? null
-}
-
-async function readAuthenticatedSession(auth: CloudbaseAuthClient): Promise<CloudbaseSession | null> {
-  const sessionResult = await auth.getSession()
-  const session = sessionResult.data?.session
-  if (sessionResult.error
-    || !session
-    || typeof session.access_token !== 'string'
-    || session.access_token.length < 16
-    || session.user?.is_anonymous) {
-    return null
-  }
-
-  return session
-}
-
-async function readAuthenticatedAccount(auth: CloudbaseAuthClient): Promise<YunlefunAccount | null> {
-  const session = await readAuthenticatedSession(auth)
-  if (!session)
-    return null
-  const userResult = await auth.getUser()
-  if (userResult.error)
-    return null
-  return normalizeAccount(userResult.data?.user ?? session.user)
-}
-
-function normalizeAccount(user: CloudbaseUser | null | undefined): YunlefunAccount | null {
-  const uid = firstString(user?.id, user?.uid, user?.sub)
-  if (!user || user.is_anonymous || !uid)
+export function normalizeOidcAccount(user: VerifiedUserInfo | null | undefined): YunlefunAccount | null {
+  const uid = firstString(user?.userId)
+  if (!user || !uid)
     return null
 
-  const metadata = user.user_metadata ?? {}
   const displayName = firstString(
-    metadata.displayName,
-    metadata.name,
-    metadata.nickName,
-    metadata.username,
     user.name,
-    user.username,
+    user.nickname,
+    user.preferredUsername,
     user.email,
-    user.phone,
-    user.phone_number,
     uid.slice(0, 8),
-  )
-  const avatarUrl = firstString(
-    metadata.avatarUrl,
-    metadata.avatar_url,
-    metadata.picture,
-    user.avatar_url,
-    user.picture,
-  )
+  ) ?? uid.slice(0, 8)
+  const avatarUrl = firstString(user.picture)
 
   return {
     uid,
-    displayName: displayName ?? uid.slice(0, 8),
+    displayName,
     ...(avatarUrl ? { avatarUrl } : {}),
+  }
+}
+
+function mapOidcErrorReason(error: string): YunlefunAuthorizationFailureReason {
+  if (error === 'access_denied')
+    return 'access_denied'
+  if (error === 'login_required' || error === 'interaction_required' || error === 'consent_required')
+    return 'not_authenticated'
+  if (error === 'invalid_request' || error === 'unauthorized_client' || error === 'unsupported_response_type' || error === 'invalid_scope')
+    return 'invalid_request'
+  return 'server_error'
+}
+
+function safeWebStorage(kind: 'localStorage' | 'sessionStorage'): AuthStorage | undefined {
+  try {
+    return typeof window === 'undefined' ? undefined : window[kind]
+  }
+  catch {
+    return undefined
   }
 }
 

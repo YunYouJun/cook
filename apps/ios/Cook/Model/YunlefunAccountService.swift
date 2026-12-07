@@ -28,16 +28,28 @@ struct YunlefunAccount: Decodable, Equatable {
     let id: String
     let name: String?
     let username: String?
+    let preferredUsername: String?
     let status: String?
     let isAnonymous: Bool?
     var picture: String? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id = "sub", name, username, status, picture, isAnonymous = "is_anonymous"
+        case id = "sub", name, username, preferredUsername = "preferred_username", status, picture, isAnonymous = "is_anonymous"
+    }
+
+    init(id: String, name: String?, username: String?, preferredUsername: String? = nil,
+         status: String?, isAnonymous: Bool?, picture: String? = nil) {
+        self.id = id
+        self.name = name
+        self.username = username
+        self.preferredUsername = preferredUsername
+        self.status = status
+        self.isAnonymous = isAnonymous
+        self.picture = picture
     }
 
     var displayName: String {
-        [name, username].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+        [name, preferredUsername, username].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty } ?? "云乐坊用户"
     }
 
@@ -48,8 +60,6 @@ struct YunlefunAccount: Decodable, Equatable {
         return url
     }
 
-    // CloudBase's authenticated profile may omit the optional status field.
-    // The gateway validates the token; a supplied status must still be usable.
     var hasUsableStatus: Bool {
         guard let status else { return true }
         return ["DEFAULT", "ACTIVE"].contains(status.uppercased())
@@ -119,12 +129,12 @@ extension YunlefunAccountServing {
     }
 }
 
-/// 仅访问固定 HTTPS 端点，不接收重定向，不共享 Cookie，也不记录凭据。
+/// 仅访问固定 OAuth 2.1 HTTPS 端点（`auth.yunle.fun`），不接收重定向，不共享 Cookie，也不记录凭据。
 struct YunlefunAccountService: YunlefunAccountServing {
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
-    static let gateway = "https://yunlefun-8g7ybcxc7345c490.api.tcloudbasegateway.com/auth/v1/"
-    private static let ticketURL = URL(string: "https://api.yunle.fun/sso-ticket")!
-    private static let cookOrigin = "https://cook.yunyoujun.cn"
+    static let tokenURL = URL(string: YunlefunSSO.tokenEndpoint)!
+    static let userinfoURL = URL(string: YunlefunSSO.userinfoEndpoint)!
+    static let revokeURL = URL(string: YunlefunSSO.revokeEndpoint)!
     private static let logger = Logger(subsystem: "fun.yunle.cook", category: "account")
     private let transport: Transport
 
@@ -137,104 +147,44 @@ struct YunlefunAccountService: YunlefunAccountServing {
     }
 
     func signIn(fields: [String: String], deviceID: String) async throws -> YunlefunCredential {
-        let data = try await request(Self.ticketURL, fields: fields, origin: Self.cookOrigin)
-        return try await exchangeSsoTicket(data, deviceID: deviceID)
+        try await token(fields: fields, deviceID: deviceID, fallbackSubjectFromUserInfo: true)
     }
 
     func weChatSignupCaptcha(deviceID: String) async throws -> WeChatSignupCaptcha {
-        let data = try await signupRequest("cookSignupCaptcha", deviceID: deviceID)
-        return try JSONDecoder().decode(WeChatSignupCaptcha.self, from: data)
+        throw WeChatAccountError.unavailable
     }
 
     func sendWeChatSignupSMS(phone: String, captcha: (challenge: String, answer: String)?,
                              deviceID: String) async throws -> String {
-        var fields = ["phone": phone]
-        if let captcha {
-            fields["captchaChallenge"] = captcha.challenge
-            fields["captchaAnswer"] = captcha.answer
-        }
-        let data = try await signupRequest("sendCookSignupSms", fields: fields, deviceID: deviceID)
-        guard let challenge = try JSONDecoder().decode(SignupResponse.self, from: data).challenge,
-              !challenge.isEmpty else { throw YunlefunAccountError.invalidResponse }
-        return challenge
+        throw WeChatAccountError.unavailable
     }
 
     func verifyWeChatSignupSMS(challenge: String, otp: String, deviceID: String) async throws -> WeChatSignupNext {
-        let data = try await signupRequest("verifyCookSignupSms", fields: ["challenge": challenge, "otp": otp], deviceID: deviceID)
-        let result = try JSONDecoder().decode(SignupResponse.self, from: data)
-        if result.next == "existing", result.proof == nil { return .existingAccount }
-        if result.next == "confirm", let proof = result.proof, !proof.isEmpty { return .confirm(proof: proof) }
-        throw YunlefunAccountError.invalidResponse
+        throw WeChatAccountError.unavailable
     }
 
     func registerWithWeChat(proof: String, code: String, deviceID: String) async throws -> YunlefunCredential {
-        let data = try await signupRequest(Self.weChatRegistrationAction, fields: ["proof": proof, "code": code], deviceID: deviceID)
-        guard (try? JSONDecoder().decode(SignupAcknowledgement.self, from: data))?.ok == true else {
-            throw WeChatSignupError.unconfirmed
-        }
-        do { return try await exchangeWeChatTicket(data, deviceID: deviceID) }
-        catch is CancellationError { throw CancellationError() }
-        catch { throw WeChatSignupError.accountCreated }
-    }
-
-    private func signupRequest(_ action: String, fields: [String: String] = [:], deviceID: String) async throws -> Data {
-        var body = fields
-        body["action"] = action
-        body["clientId"] = YunlefunSSO.clientID
-        return try await request(Self.ticketURL, fields: body, deviceID: deviceID, origin: Self.cookOrigin, weChat: true)
-    }
-
-    private func exchangeSsoTicket(_ data: Data, deviceID: String) async throws -> YunlefunCredential {
-        guard let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              payload["ok"] as? Bool == true, let ticket = payload["ticket"] as? String, !ticket.isEmpty,
-              ["access_token", "refresh_token", "session"].allSatisfy({ payload[$0] == nil }) else {
-            throw YunlefunAccountError.invalidResponse
-        }
-        return try await token("signin/custom", fields: ["provider_id": "custom", "ticket": ticket], deviceID: deviceID)
+        throw WeChatAccountError.unavailable
     }
 
     func refresh(_ credential: YunlefunCredential) async throws -> YunlefunCredential {
-        let next = try await token("token", fields: ["grant_type": "refresh_token", "refresh_token": credential.refreshToken],
-                                   deviceID: credential.deviceID)
+        let next = try await token(
+            fields: [
+                "grant_type": "refresh_token",
+                "client_id": YunlefunSSO.clientID,
+                "refresh_token": credential.refreshToken,
+                "resource": YunlefunSSO.resource,
+            ],
+            deviceID: credential.deviceID,
+            fallbackRefreshToken: credential.refreshToken,
+            fallbackSubjectFromUserInfo: false
+        )
         guard next.subject == credential.subject else { throw YunlefunAccountError.expiredSession }
         return next
     }
 
-    func signInWithWeChat(code: String, deviceID: String) async throws -> YunlefunCredential {
-        let data = try await request(Self.ticketURL, fields: [
-            "action": "exchangeCookWeChatCode", "clientId": YunlefunSSO.clientID, "code": code,
-        ], origin: Self.cookOrigin, weChat: true)
-        return try await exchangeWeChatTicket(data, deviceID: deviceID)
-    }
-
-    private func exchangeWeChatTicket(_ data: Data, deviceID: String) async throws -> YunlefunCredential {
-        guard let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              Set(payload.keys) == ["ok", "ticket", "subject"],
-              payload["ok"] as? Bool == true, let ticket = payload["ticket"] as? String,
-              !ticket.isEmpty, ticket.utf8.count <= 32_768,
-              let subject = payload["subject"] as? String, !subject.isEmpty else {
-            throw YunlefunAccountError.invalidResponse
-        }
-        let credential = try await token("signin/custom", fields: ["provider_id": "custom", "ticket": ticket], deviceID: deviceID)
-        guard credential.subject == subject else {
-            try? await signOut(credential)
-            throw YunlefunAccountError.invalidResponse
-        }
-        return credential
-    }
-
-    func bindWeChat(code: String, credential: YunlefunCredential) async throws {
-        let data = try await request(Self.ticketURL, fields: [
-            "action": "bindCookWeChat", "clientId": YunlefunSSO.clientID, "code": code,
-        ], credential: credential, origin: Self.cookOrigin, weChat: true)
-        guard let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              Set(payload.keys) == ["ok"], payload["ok"] as? Bool == true else {
-            throw YunlefunAccountError.invalidResponse
-        }
-    }
-
     func account(_ credential: YunlefunCredential) async throws -> YunlefunAccount {
-        let data = try await request(URL(string: "\(Self.gateway)user/me")!, method: "GET", credential: credential)
+        let data = try await request(Self.userinfoURL, method: "GET", credential: credential)
         guard let user = try? JSONDecoder().decode(YunlefunAccount.self, from: data) else {
             Self.logger.error("Profile response could not be decoded")
             throw YunlefunAccountError.invalidResponse
@@ -251,51 +201,91 @@ struct YunlefunAccountService: YunlefunAccountServing {
     }
 
     func signOut(_ credential: YunlefunCredential) async throws {
-        _ = try await request(URL(string: "\(Self.gateway)user/signout")!, fields: [:], credential: credential)
+        _ = try await request(
+            Self.revokeURL,
+            method: "POST",
+            formFields: [
+                "token": credential.refreshToken,
+                "client_id": YunlefunSSO.clientID,
+            ],
+            credential: credential
+        )
     }
 
     func supportsAccountWebHandoff(in mode: YunlefunAccountWebHandoff.Transport = .inAppSafari) async throws -> Bool {
-        let url = YunlefunAccountWebHandoff.endpoint
-        // This endpoint can take longer than three seconds to respond on a healthy connection.
-        var probe = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
-        probe.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await transport(probe)
-        guard let http = response as? HTTPURLResponse, http.url == url else {
-            throw YunlefunAccountError.invalidResponse
-        }
-        if http.statusCode == 404 { return false }
-        guard http.statusCode == 200, data.count < 1024,
-              let reply = try? JSONDecoder().decode(WebHandoffCapability.self, from: data) else {
-            throw YunlefunAccountError.unavailable
-        }
-        return reply.supported && (mode == .inAppSafari || reply.systemBrowser == true)
+        false
     }
 
     func approveAccountWebHandoff(fields: [String: String], credential: YunlefunCredential) async throws {
-        let data: Data
-        do {
-            data = try await request(Self.ticketURL, fields: fields, credential: credential, origin: Self.cookOrigin, timeout: 10)
-        } catch let error as URLError where [.timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost].contains(error.code) {
-            try Task.checkCancellation()
-            throw AccountWebHandoffError.interrupted
-        }
-        guard let reply = try? JSONDecoder().decode(WebHandoffApproval.self, from: data), reply.ok else {
+        throw YunlefunAccountError.unavailable
+    }
+
+    private func token(
+        fields: [String: String],
+        deviceID: String,
+        fallbackRefreshToken: String? = nil,
+        fallbackSubjectFromUserInfo: Bool
+    ) async throws -> YunlefunCredential {
+        let data = try await request(Self.tokenURL, method: "POST", formFields: fields, deviceID: deviceID)
+        guard let response = try? JSONDecoder().decode(TokenResponse.self, from: data),
+              !response.accessToken.isEmpty else {
             throw YunlefunAccountError.invalidResponse
         }
+        let refreshToken = response.refreshToken.flatMap { $0.isEmpty ? nil : $0 } ?? fallbackRefreshToken ?? ""
+        guard !refreshToken.isEmpty else {
+            throw YunlefunAccountError.invalidResponse
+        }
+        let expiresIn = response.expiresIn ?? 3600
+        guard expiresIn > 0, expiresIn <= 31 * 86400 else {
+            throw YunlefunAccountError.invalidResponse
+        }
+        let expiresAt = Date().addingTimeInterval(expiresIn)
+
+        if let resolvedSubject = Self.nonEmpty(response.subject)
+            ?? response.idToken.flatMap(Self.jwtSubject)
+            ?? Self.jwtSubject(response.accessToken) {
+            return YunlefunCredential(
+                accessToken: response.accessToken,
+                refreshToken: refreshToken,
+                subject: resolvedSubject,
+                expiresAt: expiresAt,
+                deviceID: deviceID
+            )
+        }
+
+        guard fallbackSubjectFromUserInfo else {
+            throw YunlefunAccountError.invalidResponse
+        }
+
+        let probeCredential = YunlefunCredential(
+            accessToken: response.accessToken,
+            refreshToken: refreshToken,
+            subject: "",
+            expiresAt: expiresAt,
+            deviceID: deviceID
+        )
+        let profileData = try await request(Self.userinfoURL, method: "GET", credential: probeCredential)
+        guard let user = try? JSONDecoder().decode(YunlefunAccount.self, from: profileData),
+              !user.id.isEmpty, user.isAnonymous != true, user.hasUsableStatus else {
+            throw YunlefunAccountError.invalidResponse
+        }
+        return YunlefunCredential(
+            accessToken: response.accessToken,
+            refreshToken: refreshToken,
+            subject: user.id,
+            expiresAt: expiresAt,
+            deviceID: deviceID
+        )
     }
 
-    private func token(_ path: String, fields: [String: String], deviceID: String) async throws -> YunlefunCredential {
-        let data = try await request(URL(string: Self.gateway + path)!, fields: fields, deviceID: deviceID)
-        guard let token = try? JSONDecoder().decode(TokenResponse.self, from: data),
-              !token.accessToken.isEmpty, !token.refreshToken.isEmpty, !token.subject.isEmpty,
-              token.expiresIn > 0, token.expiresIn <= 31 * 86400 else { throw YunlefunAccountError.invalidResponse }
-        return YunlefunCredential(accessToken: token.accessToken, refreshToken: token.refreshToken,
-                                  subject: token.subject, expiresAt: Date().addingTimeInterval(token.expiresIn), deviceID: deviceID)
-    }
-
-    private func request(_ url: URL, method: String = "POST", fields: [String: String]? = nil,
-                         credential: YunlefunCredential? = nil, deviceID: String? = nil, origin: String? = nil,
-                         weChat: Bool = false, timeout: TimeInterval? = nil) async throws -> Data {
+    private func request(
+        _ url: URL,
+        method: String = "POST",
+        formFields: [String: String]? = nil,
+        credential: YunlefunCredential? = nil,
+        deviceID: String? = nil,
+        timeout: TimeInterval? = nil
+    ) async throws -> Data {
         var request = URLRequest(url: url)
         if let timeout { request.timeoutInterval = timeout }
         request.httpMethod = method
@@ -303,84 +293,66 @@ struct YunlefunAccountService: YunlefunAccountServing {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         request.setValue(deviceID ?? credential?.deviceID, forHTTPHeaderField: "x-device-id")
-        request.setValue(origin, forHTTPHeaderField: "Origin")
         if let credential { request.setValue("Bearer \(credential.accessToken)", forHTTPHeaderField: "Authorization") }
-        if let fields {
-            request.httpBody = try JSONEncoder().encode(fields)
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let formFields {
+            var components = URLComponents()
+            components.queryItems = formFields
+                .sorted { $0.key < $1.key }
+                .map { URLQueryItem(name: $0.key, value: $0.value) }
+            request.httpBody = Data((components.percentEncodedQuery ?? "").utf8)
+            request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         }
-        let isWeChatRegistration = weChat && fields?["action"] == Self.weChatRegistrationAction
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await transport(request)
-        } catch {
-            if isWeChatRegistration, !(error is CancellationError) {
-                try Task.checkCancellation()
-                throw WeChatSignupError.unconfirmed
-            }
-            throw error
-        }
+        let (data, response) = try await transport(request)
         guard let http = response as? HTTPURLResponse, http.url == url,
               data.count < 256 * 1024 else {
-            if isWeChatRegistration { throw WeChatSignupError.unconfirmed }
             throw YunlefunAccountError.invalidResponse
         }
         guard (200..<300).contains(http.statusCode) else {
             let failure = try? JSONDecoder().decode(ServiceFailure.self, from: data)
-            // Only a fixed endpoint path and HTTP code; never log response bodies, tokens or user identifiers.
             Self.logger.error("Account endpoint \(url.path, privacy: .public) returned HTTP \(http.statusCode)")
-            if weChat {
-                switch failure?.reason {
-                case "signup_captcha_required": throw WeChatSignupError.captchaRequired
-                case "signup_captcha_invalid": throw WeChatSignupError.captchaInvalid
-                case "signup_otp_invalid": throw WeChatSignupError.invalidOTP
-                case "signup_restart_required": throw WeChatSignupError.restart
-                case "signup_existing_account": throw WeChatSignupError.existingAccount
-                case "signup_account_created": throw WeChatSignupError.accountCreated
-                case "wechat_binding_required": throw WeChatAccountError.bindingRequired
-                case "binding_conflict": throw WeChatAccountError.alreadyBound
-                case "account_restricted": throw WeChatAccountError.accountRestricted
-                case "phone_verification_required": throw WeChatAccountError.phoneVerificationRequired
-                case "wechat_identity_unverified": throw WeChatAccountError.identityUnverified
-                case "wechat_code_invalid": throw WeChatAccountError.authorizationFailed
-                case "not_authenticated": throw YunlefunAccountError.expiredSession
-                case "rate_limited": throw WeChatAccountError.rateLimited
-                default:
-                    if isWeChatRegistration, failure?.reason != "not_configured",
-                       http.statusCode == 408 || (500..<600).contains(http.statusCode) {
-                        throw WeChatSignupError.unconfirmed
-                    }
-                    throw WeChatAccountError.unavailable
-                }
-            }
             if http.statusCode == 401 || ["invalid_grant", "invalid_token", "unauthenticated", "user_not_found", "user_disabled"].contains(failure?.error ?? "") {
                 throw YunlefunAccountError.expiredSession
-            }
-            if url == Self.ticketURL, fields?["action"] == "approveCookWebHandoff", failure?.reason != "not_configured",
-               [408, 500, 502, 503, 504].contains(http.statusCode) {
-                throw AccountWebHandoffError.interrupted
             }
             throw YunlefunAccountError.unavailable
         }
         return data
     }
 
+    private static func jwtSubject(_ token: String) -> String? {
+        let segments = token.split(separator: ".", omittingEmptySubsequences: false)
+        guard segments.count == 3,
+              let data = PkceUtils.decodeBase64URL(String(segments[1])),
+              let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let sub = nonEmpty(payload["sub"] as? String) else {
+            return nil
+        }
+        return sub
+    }
+
+    private static func nonEmpty(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
+    }
+
     private struct TokenResponse: Decodable {
         let accessToken: String
-        let refreshToken: String
-        let subject: String
-        let expiresIn: TimeInterval
+        let refreshToken: String?
+        let idToken: String?
+        let subject: String?
+        let expiresIn: TimeInterval?
         enum CodingKeys: String, CodingKey {
-            case accessToken = "access_token", refreshToken = "refresh_token", subject = "sub", expiresIn = "expires_in"
+            case accessToken = "access_token"
+            case refreshToken = "refresh_token"
+            case idToken = "id_token"
+            case subject = "sub"
+            case expiresIn = "expires_in"
         }
     }
-    private struct ServiceFailure: Decodable { let error: String?; let reason: String? }
-    private struct WebHandoffCapability: Decodable {
-        let supported: Bool
-        let systemBrowser: Bool?
+
+    private struct ServiceFailure: Decodable {
+        let error: String?
+        let reason: String?
     }
-    private struct WebHandoffApproval: Decodable { let ok: Bool }
-    private static let weChatRegistrationAction = "registerCookWeChat"
-    private struct SignupAcknowledgement: Decodable { let ok: Bool }
-    private struct SignupResponse: Decodable { let next: String?; let proof: String?; let challenge: String? }
 }

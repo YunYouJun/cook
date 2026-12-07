@@ -1,18 +1,18 @@
-import type { RedirectSsoOptions, SsoCodeExchangeOptions } from '@yunlefun/sso'
 import {
-  readSsoClientId,
-  readSsoRedirectUri,
-  readSsoScope,
-} from '@yunlefun/sso'
+  isSecureAuthUrl,
+  normalizeIssuerUrl,
+  normalizeScope,
+  YLF_AUTH_ISSUER,
+  YLF_PLATFORM_API_RESOURCE,
+} from '@yunlefun/auth'
 
 export interface YunlefunSsoConfigInput {
   clientId?: string
-  cloudbaseEnv?: string
-  exchangeUrl?: string
+  issuer?: string
   redirectUri?: string
   redirectUris?: string | string[]
-  scope?: string
-  ssoOrigin?: string
+  resource?: string
+  scope?: string | string[]
 }
 
 export interface YunlefunSsoConfigContext {
@@ -20,39 +20,39 @@ export interface YunlefunSsoConfigContext {
 }
 
 export interface YunlefunSsoConfig {
-  cloudbaseEnv: string
-  exchange: SsoCodeExchangeOptions
-  redirect: RedirectSsoOptions
+  clientId: string
+  issuer: string
+  redirectUri: string
+  resource: string
+  scope: string
 }
 
 export type YunlefunSsoConfigResult
   = | { ok: true, config: YunlefunSsoConfig }
     | { ok: false, message: string }
 
-const CLOUDBASE_ENV_RE = /^[a-z0-9][a-z0-9-]{0,63}$/i
-const TRAILING_SLASH_RE = /\/+$/
+const CLIENT_ID_RE = /^[\w.-]{1,64}$/
 
 export function resolveYunlefunSsoConfig(
   input: YunlefunSsoConfigInput,
   context: YunlefunSsoConfigContext,
 ): YunlefunSsoConfigResult {
-  const clientId = readSsoClientId(input.clientId)
-  const cloudbaseEnv = normalizeValue(input.cloudbaseEnv)
-  const exchangeUrl = readSsoRedirectUri(input.exchangeUrl)
+  const clientId = normalizeValue(input.clientId)
+  const rawIssuer = normalizeValue(input.issuer) || YLF_AUTH_ISSUER
+  const issuer = normalizeSafeIssuer(rawIssuer)
+  const resource = normalizeCallbackOrResourceUrl(normalizeValue(input.resource) || YLF_PLATFORM_API_RESOURCE)
   const webRedirectUris = readWebRedirectUris(input.redirectUris ?? input.redirectUri)
   const redirectUri = webRedirectUris.find(uri => new URL(uri).origin === context.currentOrigin)
-  const scope = readSsoScope(input.scope)
-  const ssoOrigin = normalizeHttpsOrigin(input.ssoOrigin)
+  const scope = normalizeScope(input.scope ?? 'openid profile email offline_access')
 
-  if (!clientId
-    || !CLOUDBASE_ENV_RE.test(cloudbaseEnv)
-    || !exchangeUrl
+  if (!CLIENT_ID_RE.test(clientId)
+    || !issuer
+    || !resource
     || webRedirectUris.length === 0
-    || scope.length === 0
-    || !ssoOrigin) {
+    || scope.length === 0) {
     return {
       ok: false,
-      message: '登录服务尚未完成 SSO v3 配置',
+      message: '登录服务尚未完成 OAuth 2.1 配置',
     }
   }
 
@@ -66,14 +66,11 @@ export function resolveYunlefunSsoConfig(
   return {
     ok: true,
     config: {
-      cloudbaseEnv,
-      exchange: { exchangeUrl },
-      redirect: {
-        clientId,
-        redirectUri,
-        scope,
-        ssoOrigin,
-      },
+      clientId,
+      issuer,
+      redirectUri,
+      resource,
+      scope,
     },
   }
 }
@@ -86,23 +83,26 @@ function readWebRedirectUris(value: string | string[] | undefined): string[] {
       : []
 
   return [...new Set(candidates
-    .map(candidate => readSsoRedirectUri(candidate.trim()))
-    .filter((candidate): candidate is string => Boolean(candidate)))]
+    .map(candidate => normalizeCallbackOrResourceUrl(candidate.trim()))
+    .filter(Boolean))]
 }
 
-function normalizeHttpsOrigin(value: string | undefined): string {
-  const normalized = normalizeValue(value).replace(TRAILING_SLASH_RE, '')
-  if (!normalized)
-    return ''
-
+function normalizeSafeIssuer(value: string): string {
   try {
-    const url = new URL(normalized)
-    return url.protocol === 'https:'
-      && !url.username
-      && !url.password
-      && url.origin === normalized
-      ? url.origin
-      : ''
+    const normalized = normalizeIssuerUrl(value)
+    return isSecureAuthUrl(normalized) ? normalized : ''
+  }
+  catch {
+    return ''
+  }
+}
+
+function normalizeCallbackOrResourceUrl(value: string): string {
+  if (!value || !isSecureAuthUrl(value))
+    return ''
+  try {
+    const url = new URL(value)
+    return url.username || url.password || url.hash ? '' : url.toString().replace(/\/+$/, '')
   }
   catch {
     return ''

@@ -1,11 +1,12 @@
+import type { BrowserAuthClient } from '@yunlefun/auth'
 import type {
   YunlefunAuthController,
   YunlefunAuthSnapshot,
 } from '~/utils/yunlefunAuth'
 import {
-  createCloudbaseIdentityAdapter,
+  createCookBrowserAuthClient,
+  createOidcIdentityAdapter,
   createWebYunlefunAuthorizationAdapter,
-  getCloudbaseAccessToken,
 } from '~/adapters/yunlefunAuth'
 import { isAuthCallbackUrl, isNativeAuthCallbackUrl, nativeReturnUrl } from '~/utils/authInitialization'
 import { createYunlefunAuthController } from '~/utils/yunlefunAuth'
@@ -13,18 +14,17 @@ import { resolveYunlefunSsoConfig } from '~/utils/yunlefunSsoConfig'
 
 interface YunlefunRuntimeConfig {
   public: {
-    yunlefunCloudbaseEnv?: string
-    yunlefunSsoClientId?: string
-    yunlefunSsoExchangeUrl?: string
-    yunlefunSsoOrigin?: string
-    yunlefunSsoRedirectUri?: string
-    yunlefunSsoRedirectUris?: string
-    yunlefunSsoScope?: string
+    yunlefunAuthClientId?: string
+    yunlefunAuthIssuer?: string
+    yunlefunAuthRedirectUri?: string
+    yunlefunAuthRedirectUris?: string
+    yunlefunAuthResource?: string
+    yunlefunAuthScope?: string
   }
 }
 
+let browserAuthClient: BrowserAuthClient | undefined
 let controller: YunlefunAuthController | undefined
-let cloudbaseEnv = ''
 let initialization: Promise<void> | undefined
 
 export function useYunlefunAuth() {
@@ -83,7 +83,7 @@ export function useYunlefunAuth() {
     account: computed(() => snapshot.value.account),
     configurationMessage: readonly(configurationMessage),
     errorMessage: computed(() => snapshot.value.errorMessage),
-    getAccessToken: async () => isAuthenticated.value ? getCloudbaseAccessToken(cloudbaseEnv) : null,
+    getAccessToken: async () => (isAuthenticated.value && browserAuthClient) ? browserAuthClient.getAccessToken() : null,
     initialize,
     isAuthenticated,
     isConfigured,
@@ -105,13 +105,12 @@ async function initializeOnce(
     return
 
   const result = resolveYunlefunSsoConfig({
-    clientId: runtimeConfig.public.yunlefunSsoClientId,
-    cloudbaseEnv: runtimeConfig.public.yunlefunCloudbaseEnv,
-    exchangeUrl: runtimeConfig.public.yunlefunSsoExchangeUrl,
-    redirectUri: runtimeConfig.public.yunlefunSsoRedirectUri,
-    redirectUris: runtimeConfig.public.yunlefunSsoRedirectUris,
-    scope: runtimeConfig.public.yunlefunSsoScope,
-    ssoOrigin: runtimeConfig.public.yunlefunSsoOrigin,
+    clientId: runtimeConfig.public.yunlefunAuthClientId,
+    issuer: runtimeConfig.public.yunlefunAuthIssuer,
+    redirectUri: runtimeConfig.public.yunlefunAuthRedirectUri,
+    redirectUris: runtimeConfig.public.yunlefunAuthRedirectUris,
+    resource: runtimeConfig.public.yunlefunAuthResource,
+    scope: runtimeConfig.public.yunlefunAuthScope,
   }, {
     currentOrigin: window.location.origin,
   })
@@ -126,10 +125,11 @@ async function initializeOnce(
     return
   }
 
-  cloudbaseEnv = result.config.cloudbaseEnv
+  const client = createCookBrowserAuthClient(result.config)
+  browserAuthClient = client
   controller = createYunlefunAuthController({
-    authorization: createWebYunlefunAuthorizationAdapter(result.config),
-    identity: createCloudbaseIdentityAdapter(result.config),
+    authorization: createWebYunlefunAuthorizationAdapter(client),
+    identity: createOidcIdentityAdapter(client),
   })
 
   await controller.initialize()

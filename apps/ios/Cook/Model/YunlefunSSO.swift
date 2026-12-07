@@ -2,19 +2,27 @@ import Darwin
 import Foundation
 import YunleAuth
 
-/// 与 @yunlefun/sso 的 SSO v3 协议一致；不接收 URL 中的会话或长期凭据。
+/// 对齐 OAuth 2.1 + PKCE 协议（`auth.yunle.fun` / `cook-ios`）；不接收 URL 中的会话或长期凭据。
 struct YunlefunSSO {
-    static let issuer = "https://www.yunle.fun"
-    static let clientID = "cook-mobile"
+    static let issuer = "https://auth.yunle.fun/api/auth"
+    static let authorizeEndpoint = "\(issuer)/oauth2/authorize"
+    static let tokenEndpoint = "\(issuer)/oauth2/token"
+    static let userinfoEndpoint = "\(issuer)/oauth2/userinfo"
+    static let revokeEndpoint = "\(issuer)/oauth2/revoke"
+    static let appAuthorizeEndpoint = "https://auth.yunle.fun/auth/app"
+    static let clientID = "cook-ios"
+    static let resource = "https://api.yunle.fun"
     static let callbackHost = "cook.yunyoujun.cn"
     static let callbackPath = "/auth/callback"
-    static let redirectURI = "https://\(callbackHost)\(callbackPath)?platform=native"
-    static let scope = "identity:bootstrap"
+    static let redirectURI = "https://\(callbackHost)\(callbackPath)"
+    static let scope = "openid profile email offline_access"
     static let lifetime: TimeInterval = 600
 
     let nonce: String
     let verifier: String
     let createdAt: Date
+
+    var state: String { nonce }
 
     init(now: Date = Date()) throws {
         nonce = try Self.randomToken()
@@ -22,27 +30,32 @@ struct YunlefunSSO {
         createdAt = now
     }
 
-    var authorizationURL: URL { authorizationURL(path: "/auth/sso") }
-    var appAuthorizationURL: URL { authorizationURL(path: "/auth/app") }
+    var authorizationURL: URL { authorizationURL(endpoint: Self.authorizeEndpoint) }
+    var appAuthorizationURL: URL { authorizationURL(endpoint: Self.appAuthorizeEndpoint) }
 
-    private func authorizationURL(path: String) -> URL {
-        var url = URLComponents(string: Self.issuer + path)!
+    private func authorizationURL(endpoint: String) -> URL {
+        var url = URLComponents(string: endpoint)!
         url.queryItems = [
+            URLQueryItem(name: "response_type", value: "code"),
             URLQueryItem(name: "client_id", value: Self.clientID),
             URLQueryItem(name: "redirect_uri", value: Self.redirectURI),
             URLQueryItem(name: "scope", value: Self.scope),
-            URLQueryItem(name: "nonce", value: nonce),
+            URLQueryItem(name: "state", value: state),
             URLQueryItem(name: "code_challenge", value: PkceUtils.sha256Base64URL(Data(verifier.utf8))),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
-            URLQueryItem(name: "prompt", value: "select_account"),
+            URLQueryItem(name: "resource", value: Self.resource),
         ]
         return url.url!
     }
 
     static func isCallback(_ url: URL) -> Bool {
-        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
-        parts.fragment = nil
-        return parts.string == redirectURI
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        return parts.scheme == "https"
+            && parts.host == callbackHost
+            && parts.path == callbackPath
+            && parts.user == nil
+            && parts.password == nil
+            && parts.port == nil
     }
 
     enum Callback {
@@ -53,29 +66,47 @@ struct YunlefunSSO {
 
     func callbackResult(_ callback: URL, now: Date = Date()) throws -> Callback {
         guard now >= createdAt, now.timeIntervalSince(createdAt) < Self.lifetime,
-              Self.isCallback(callback), let fragment = callback.fragment,
-              fragment.hasPrefix("ylf_sso="), fragment.count < 4096 else {
+              Self.isCallback(callback),
+              let parts = URLComponents(url: callback, resolvingAgainstBaseURL: false),
+              parts.fragment == nil else {
             throw YunlefunAccountError.invalidCallback
         }
-        let encoded = String(fragment.dropFirst("ylf_sso=".count))
-        guard let data = PkceUtils.decodeBase64URL(encoded),
-              let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              Set(payload.keys).isSubset(of: ["nonce", "iss", "ok", "code", "reason"]),
-              payload["nonce"] as? String == nonce, payload["iss"] as? String == Self.issuer,
-              let ok = payload["ok"] as? Bool else { throw YunlefunAccountError.invalidCallback }
-        guard ok else {
-            guard payload["code"] == nil else { throw YunlefunAccountError.invalidCallback }
-            if payload["reason"] as? String == "access_denied" { return .denied }
-            if payload["reason"] as? String == "account_selection_required" { return .selectAccountOnWeb }
+        let items = parts.queryItems ?? []
+        var values: [String: String] = [:]
+        for item in items {
+            guard let value = item.value else { throw YunlefunAccountError.invalidCallback }
+            if values[item.name] != nil {
+                throw YunlefunAccountError.invalidCallback
+            }
+            values[item.name] = value
+        }
+        for forbidden in ["access_token", "refresh_token", "id_token", "ticket", "session"] {
+            if values[forbidden] != nil { throw YunlefunAccountError.invalidCallback }
+        }
+        if let iss = values["iss"], iss != Self.issuer {
+            throw YunlefunAccountError.invalidCallback
+        }
+        guard values["state"] == state else {
+            throw YunlefunAccountError.invalidCallback
+        }
+        if let error = values["error"] {
+            guard values["code"] == nil else { throw YunlefunAccountError.invalidCallback }
+            if error == "access_denied" { return .denied }
+            if error == "account_selection_required" { return .selectAccountOnWeb }
             throw YunlefunAccountError.authorizationFailed
         }
-        guard payload["reason"] == nil, let code = payload["code"] as? String,
-              code.range(of: #"\A[A-Za-z0-9_-]{43}\z"#, options: .regularExpression) != nil else {
+        guard let code = values["code"],
+              code.range(of: #"\A[A-Za-z0-9._~-]{8,2048}\z"#, options: .regularExpression) != nil else {
             throw YunlefunAccountError.invalidCallback
         }
-        return .authorized(["action": "exchangeSsoCode", "clientId": Self.clientID,
-                            "redirectUri": Self.redirectURI, "scope": Self.scope,
-                            "code": code, "nonce": nonce, "codeVerifier": verifier])
+        return .authorized([
+            "grant_type": "authorization_code",
+            "client_id": Self.clientID,
+            "redirect_uri": Self.redirectURI,
+            "code": code,
+            "code_verifier": verifier,
+            "resource": Self.resource,
+        ])
     }
 
     func exchangeFields(callback: URL, now: Date = Date()) throws -> [String: String] {
@@ -95,10 +126,11 @@ struct YunlefunSSO {
     }
 }
 
-/// The browser receives only a hash of the App verifier. Safari's initial redirect
-/// supplies the binding to its own, separate HttpOnly cookie.
+/// Website entry & fallback recovery URLs for account management.
 struct YunlefunAccountWebHandoff {
-    static let endpoint = URL(string: "\(YunlefunSSO.issuer)/api/session/cook-handoff")!
+    static let issuerOrigin = "https://www.yunle.fun"
+    static let settingsURL = URL(string: "\(issuerOrigin)/settings?tab=account")!
+    static let endpoint = URL(string: "\(issuerOrigin)/api/session/cook-handoff")!
     static let lifetime: TimeInterval = 45
 
     enum Transport {
@@ -118,7 +150,7 @@ struct YunlefunAccountWebHandoff {
         var url: URL? {
             guard YunlefunAccountWebHandoff.isBinding(request),
                   YunlefunAccountWebHandoff.isBinding(binding) else { return nil }
-            var page = URLComponents(string: YunlefunSSO.issuer + "/auth/cook-account")!
+            var page = URLComponents(string: YunlefunAccountWebHandoff.issuerOrigin + "/auth/cook-account")!
             page.queryItems = [.init(name: "request", value: request), .init(name: "binding", value: binding)]
             return page.url
         }
@@ -180,12 +212,12 @@ struct YunlefunAccountWebHandoff {
         return approvalFields(binding: binding)
     }
 
-    /// The system authentication window closes on this HTTPS callback. Resume on
-    /// the original website so it can redeem using the same browser's HttpOnly cookie.
     func systemBrowserCompletion(for callback: URL, now: Date = Date()) -> BrowserCompletion? {
         let prefix = "cook_handoff=\(request)."
         guard isCurrent(at: now), YunlefunSSO.isCallback(callback),
-              let fragment = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.percentEncodedFragment,
+              let parts = URLComponents(url: callback, resolvingAgainstBaseURL: false),
+              parts.percentEncodedQuery == nil || parts.percentEncodedQuery == "platform=native",
+              let fragment = parts.percentEncodedFragment,
               fragment.hasPrefix(prefix) else { return nil }
         let binding = String(fragment.dropFirst(prefix.count))
         guard Self.isBinding(binding) else { return nil }
@@ -202,7 +234,7 @@ struct YunlefunAccountWebHandoff {
     }
 
     private func approvalFields(binding: String) -> [String: String] {
-        return ["action": "approveCookWebHandoff", "clientId": YunlefunSSO.clientID,
-                "verifier": verifier, "binding": binding]
+        ["action": "approveCookWebHandoff", "clientId": YunlefunSSO.clientID,
+         "verifier": verifier, "binding": binding]
     }
 }

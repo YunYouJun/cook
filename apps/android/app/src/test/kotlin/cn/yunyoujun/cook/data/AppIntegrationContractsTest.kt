@@ -1291,25 +1291,22 @@ class AppIntegrationContractsTest {
                     connectTimeoutMs: Int,
                     readTimeoutMs: Int,
                 ): HttpResponsePayload = when {
-                    url.endsWith("user/signout") -> {
+                    url == YunlefunAccountService.REVOKE_URL -> {
                         remoteSignOutStarted.complete(Unit)
                         finishRemoteSignOut.await()
                         HttpResponsePayload(200, """{"ok":true}""")
                     }
-                    url.contains("sso-ticket") -> {
-                        HttpResponsePayload(200, """{"ok":true,"ticket":"ticket-beta"}""")
-                    }
-                    url.endsWith("signin/custom") -> {
+                    url == YunlefunAccountService.TOKEN_URL -> {
                         HttpResponsePayload(
                             200,
                             """{"access_token":"tok-beta","refresh_token":"ref-beta","sub":"uid-beta","expires_in":3600}""",
                         )
                     }
-                    url.endsWith("user/me") -> {
+                    url == YunlefunAccountService.USERINFO_URL -> {
                         val sub = if (headers["Authorization"] == "Bearer tok-beta") "uid-beta" else "uid-alpha"
                         HttpResponsePayload(200, """{"sub":"$sub","name":"用户-$sub","status":"ACTIVE"}""")
                     }
-                    url.endsWith("account-api") -> {
+                    url == MembershipService.ACCOUNT_ME_URL -> {
                         HttpResponsePayload(200, """{"membership":{"isActive":true,"expireAt":${System.currentTimeMillis() + 86_400_000L}}}""")
                     }
                     jsonBody?.contains("\"capabilities\"") == true -> {
@@ -1355,11 +1352,9 @@ class AppIntegrationContractsTest {
                 withTimeout(5_000L) { remoteSignOutStarted.await() }
                 assertNull(manager.state.value.credential)
                 val authUrl = manager.beginSsoAuthorization()
-                val nonce = requireNotNull(Uri.parse(authUrl).getQueryParameter("nonce"))
+                val nonce = requireNotNull(Uri.parse(authUrl).getQueryParameter("state"))
                 val code = "B".repeat(43)
-                val fragmentJson = """{"nonce":"$nonce","iss":"${YunlefunSSO.ISSUER}","ok":true,"code":"$code"}"""
-                val fragmentB64 = YunlefunSSO.encodeBase64Url(fragmentJson.toByteArray(Charsets.UTF_8))
-                val callbackUrl = "${YunlefunSSO.REDIRECT_URI}#ylf_sso=$fragmentB64"
+                val callbackUrl = "${YunlefunSSO.REDIRECT_URI}?code=$code&state=$nonce&iss=${java.net.URLEncoder.encode(YunlefunSSO.ISSUER, "UTF-8")}"
                 manager.handleSsoCallbackUrl(callbackUrl).getOrThrow()
             } finally {
                 finishRemoteSignOut.complete(Unit)

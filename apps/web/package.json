@@ -12,8 +12,7 @@
     "typecheck": "nuxt typecheck"
   },
   "dependencies": {
-    "@cloudbase/js-sdk": "3.11.1",
-    "@yunlefun/sso": "0.7.0",
+    "@yunlefun/auth": "0.2.0",
     "@yunyoujun/cook": "workspace:*",
     "dayjs": "^1.11.23",
     "ionicons": "^8.1.0",

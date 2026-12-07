@@ -128,7 +128,8 @@ test('provider receives only the photo and its own credentials; client receives 
   assert.equal(requests[0].options.headers.Authorization, `Bearer ${token}`)
   assert.equal(requests[0].options.body, undefined)
   assert.equal(requests[1].options.headers.Authorization, `Bearer ${token}`)
-  assert.deepEqual(JSON.parse(requests[1].options.body), { action: 'getAccount' })
+  assert.equal(requests[1].options.method, 'GET')
+  assert.equal(requests[1].options.body, undefined)
   const outbound = requests[2].options
   assert.equal(outbound.headers.Authorization, `Bearer ${apiKey}`)
   assert.equal(outbound.redirect, 'error')

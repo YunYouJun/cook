@@ -8,10 +8,14 @@ const adapters = vi.hoisted(() => ({
   restore: vi.fn(),
   adopt: vi.fn(),
   signOut: vi.fn(),
+  getAccessToken: vi.fn(),
 }))
 
 vi.mock('../apps/web/app/adapters/yunlefunAuth', () => ({
-  createCloudbaseIdentityAdapter: () => ({
+  createCookBrowserAuthClient: () => ({
+    getAccessToken: adapters.getAccessToken,
+  }),
+  createOidcIdentityAdapter: () => ({
     restore: adapters.restore,
     adopt: adapters.adopt,
     signOut: adapters.signOut,
@@ -26,14 +30,11 @@ vi.mock('../apps/web/app/utils/yunlefunSsoConfig', () => ({
   resolveYunlefunSsoConfig: () => ({
     ok: true,
     config: {
-      cloudbaseEnv: 'test-environment',
-      exchange: { exchangeUrl: 'https://example.com/sso-ticket' },
-      redirect: {
-        clientId: 'cook-web',
-        redirectUri: 'https://cook.yunyoujun.cn/auth/callback',
-        scope: ['identity:bootstrap'],
-        ssoOrigin: 'https://www.yunle.fun',
-      },
+      clientId: 'cook-web',
+      issuer: 'https://auth.yunle.fun/api/auth',
+      redirectUri: 'https://cook.yunyoujun.cn/auth/callback',
+      resource: 'https://api.yunle.fun',
+      scope: ['openid', 'profile', 'email', 'offline_access'],
     },
   }),
 }))
@@ -56,6 +57,7 @@ describe('yunlefun auth initialization at the composable boundary', () => {
     adapters.restore.mockReset().mockResolvedValue(null)
     adapters.adopt.mockReset().mockResolvedValue({ uid: 'test-user', displayName: 'Test' })
     adapters.signOut.mockReset().mockResolvedValue(undefined)
+    adapters.getAccessToken.mockReset().mockResolvedValue('access-token-1')
     navigate.mockClear()
     window.history.replaceState({}, '', '/home')
 
@@ -105,7 +107,7 @@ describe('yunlefun auth initialization at the composable boundary', () => {
     expect(adapters.start).toHaveBeenCalledOnce()
   })
 
-  it('publishes the busy state while host or redirect authorization is pending', async () => {
+  it('publishes the busy state while authorization redirect is starting', async () => {
     const authorization = deferred<null>()
     adapters.start.mockReturnValue(authorization.promise)
     const { useYunlefunAuth } = await import('../apps/web/app/composables/useYunlefunAuth')
@@ -131,6 +133,7 @@ describe('yunlefun auth initialization at the composable boundary', () => {
     expect(adapters.adopt).toHaveBeenCalledExactlyOnceWith(result)
     expect(adapters.restore).not.toHaveBeenCalled()
     expect(auth.isAuthenticated.value).toBe(true)
+    await expect(auth.getAccessToken()).resolves.toBe('access-token-1')
     expect(navigate).toHaveBeenCalledWith('/my', { replace: true })
   })
 

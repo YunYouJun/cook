@@ -27,8 +27,8 @@ enum MembershipServiceFailure: Error { case unavailable, invalidResponse, notRea
     func supportedProducts(for identity: MembershipPurchaseIdentity) async throws -> Set<String>
 }
 
-/// Official authenticated Functions API. No browser SDK envelopes, cookies,
-/// client UID authorization or inferred cross-application purchase endpoint.
+/// Official authenticated `api.yunle.fun` REST API. No browser SDK envelopes, cookies,
+/// client UID authorization or CloudBase gateway endpoints.
 @MainActor final class MembershipService: MembershipServicing {
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
     let environment: MembershipStoreEnvironment
@@ -36,7 +36,7 @@ enum MembershipServiceFailure: Error { case unavailable, invalidResponse, notRea
     private let purchasesEnabled: Bool
     private let transport: Transport
     private let onProductionEntitlement: @MainActor (MembershipEntitlement) -> Void
-    private static let gateway = URL(string: "https://yunlefun-8g7ybcxc7345c490.api.tcloudbasegateway.com/v1/functions/")!
+    private static let apiBase = URL(string: "https://api.yunle.fun")!
 
     init(accounts: YunlefunAccountStore, purchasesEnabled: Bool,
          environment: MembershipStoreEnvironment? = nil, transport: Transport? = nil,
@@ -59,8 +59,7 @@ enum MembershipServiceFailure: Error { case unavailable, invalidResponse, notRea
 
     func entitlement(for identity: MembershipPurchaseIdentity) async throws -> MembershipEntitlement {
         guard environment != .xcode else { throw MembershipServiceFailure.notReady }
-        let body = try await request(environment == .sandbox ? "account-api-sandbox" : "account-api",
-                                     fields: ["action": "getAccount"], identity: identity)
+        let body = try await request("GET", path: "/v1/account/me", identity: identity)
         if environment == .sandbox || body["ledgerEnvironment"] != nil { try requireLane(body) }
         guard let membership = body["membership"] as? [String: Any], let activeValue = membership["isActive"] as? NSNumber,
               CFGetTypeID(activeValue) == CFBooleanGetTypeID() else {
@@ -84,9 +83,10 @@ enum MembershipServiceFailure: Error { case unavailable, invalidResponse, notRea
 
     func supportedProducts(for identity: MembershipPurchaseIdentity) async throws -> Set<String> {
         guard purchasesEnabled, environment != .xcode else { return [] }
-        let body = try await request(purchaseFunction, fields: ["action": "getCapabilities"], identity: identity)
+        let body = try await request("GET", path: "/v1/payments/apple/capabilities", identity: identity)
         try requireLane(body)
-        guard body["application"] as? String == "cook", body["bundleId"] as? String == "fun.yunle.cook",
+        guard let app = body["application"] as? String, app == "cook" || app == "fun.yunle.cook",
+              body["bundleId"] as? String == "fun.yunle.cook",
               let products = body["products"] as? [[String: String]],
               products.count <= MembershipPlan.allCases.count else { throw MembershipServiceFailure.invalidResponse }
         var accepted = Set<String>()
@@ -106,9 +106,11 @@ enum MembershipServiceFailure: Error { case unavailable, invalidResponse, notRea
         guard purchasesEnabled, environment != .xcode, transaction.environment == environment,
               MembershipPlan.catalog[transaction.productID] != nil,
               transaction.accountToken == identity.accountToken else { throw MembershipServiceFailure.notReady }
-        let body = try await request(purchaseFunction, fields: ["action": "verifyPurchase", "transactionId": transaction.id], identity: identity)
+        let body = try await request("POST", path: "/v1/payments/apple/purchases/verify",
+                                     fields: ["transactionId": transaction.id], identity: identity)
         try requireLane(body)
-        guard body["application"] as? String == "cook", body["bundleId"] as? String == "fun.yunle.cook", body["outTradeNo"] as? String == "iap_" + transaction.id,
+        guard let app = body["application"] as? String, app == "cook" || app == "fun.yunle.cook",
+              body["bundleId"] as? String == "fun.yunle.cook", body["outTradeNo"] as? String == "iap_" + transaction.id,
               Self.isTrue(body["granted"]) || Self.isTrue(body["alreadyProcessed"]) || Self.isTrue(body["revoked"]) else {
             throw MembershipServiceFailure.invalidResponse
         }
@@ -120,14 +122,14 @@ enum MembershipServiceFailure: Error { case unavailable, invalidResponse, notRea
         return value.boolValue
     }
 
-    private var purchaseFunction: String { environment == .sandbox ? "cook-iap-order-sandbox" : "cook-iap-order" }
     private func requireLane(_ value: [String: Any]) throws {
         guard value["ledgerEnvironment"] as? String == (environment == .sandbox ? "Sandbox" : "Production") else {
             throw MembershipPurchaseFailure.environmentMismatch
         }
     }
 
-    private func request(_ function: String, fields: [String: Any], identity: MembershipPurchaseIdentity) async throws -> [String: Any] {
+    private func request(_ method: String, path: String, fields: [String: Any]? = nil,
+                         identity: MembershipPurchaseIdentity) async throws -> [String: Any] {
         guard Self.identity(accounts: accounts) == identity else { throw MembershipPurchaseFailure.accountChanged }
         let credential = try await accounts.credentialForRequest()
         guard credential.subject == identity.userID, Self.identity(accounts: accounts) == identity,
@@ -135,13 +137,16 @@ enum MembershipServiceFailure: Error { case unavailable, invalidResponse, notRea
               credential.accessToken.unicodeScalars.allSatisfy({ (33...126).contains($0.value) }) else {
             throw MembershipPurchaseFailure.accountChanged
         }
-        let url = Self.gateway.appendingPathComponent(function)
+        let url = Self.apiBase.appendingPathComponent(path.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
         var request = URLRequest(url: url)
-        request.httpMethod = "POST"; request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.httpMethod = method
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("Bearer \(credential.accessToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-        request.httpBody = try JSONSerialization.data(withJSONObject: fields)
+        if let fields {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: fields)
+        }
         let (data, response) = try await transport(request)
         try Task.checkCancellation()
         guard Self.identity(accounts: accounts) == identity else { throw MembershipPurchaseFailure.accountChanged }

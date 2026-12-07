@@ -1,6 +1,5 @@
 package cn.yunyoujun.cook.data.remote
 
-import android.net.Uri
 import android.os.SystemClock
 import androidx.room.withTransaction
 import cn.yunyoujun.cook.core.ai.LocalSearchIntentParser
@@ -65,6 +64,7 @@ import `fun`.yunle.auth.PkceUtils
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.URI
+import java.net.URLDecoder
 import java.net.URLEncoder
 import java.net.UnknownHostException
 import java.security.MessageDigest
@@ -73,7 +73,7 @@ import javax.net.ssl.SSLException
 import kotlin.coroutines.coroutineContext
 
 /**
- * 与 @yunlefun/sso 的 SSO v3 协议一致；不接收 URL 中的会话或长期凭据。
+ * 对齐 OAuth 2.1 + PKCE 协议（`auth.yunle.fun` / `cook-android`）；不接收 URL 中的会话或长期凭据。
  * 1:1 对齐 iOS `YunlefunSSO.swift`。
  */
 @Serializable
@@ -83,6 +83,8 @@ class YunlefunSSO(
     val verifier: String = randomToken(),
     internal val inApp: Boolean = false,
 ) {
+    val state: String get() = nonce
+
     sealed interface Callback {
         data class Authorized(val fields: Map<String, String>) : Callback
         data object Denied : Callback
@@ -96,25 +98,26 @@ class YunlefunSSO(
     }
 
     val authorizationUrl: String
-        get() = buildAuthorizationUrl("/auth/sso")
+        get() = buildAuthorizationUrl(AUTHORIZE_ENDPOINT)
 
     val appAuthorizationUrl: String
-        get() = buildAuthorizationUrl("/auth/app")
+        get() = buildAuthorizationUrl(APP_AUTHORIZE_ENDPOINT)
 
-    private fun buildAuthorizationUrl(path: String): String {
+    private fun buildAuthorizationUrl(endpoint: String): String {
         val challenge = sha256Base64Url(verifier.toByteArray(Charsets.UTF_8))
         val params = listOf(
+            "response_type" to "code",
             "client_id" to CLIENT_ID,
             "redirect_uri" to REDIRECT_URI,
             "scope" to SCOPE,
-            "nonce" to nonce,
+            "state" to state,
             "code_challenge" to challenge,
             "code_challenge_method" to "S256",
-            "prompt" to "select_account",
+            "resource" to RESOURCE,
         ).joinToString("&") { (k, v) ->
             "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
         }
-        return "$ISSUER$path?$params"
+        return "$endpoint?$params"
     }
 
     internal fun isCurrentAt(nowMs: Long): Boolean =
@@ -127,53 +130,43 @@ class YunlefunSSO(
         if (!isCallback(callbackUrl)) {
             throw YunlefunAccountException.InvalidCallback()
         }
-        val fragment = runCatching { URI(callbackUrl).rawFragment }.getOrNull()
+        val uri = runCatching { URI(callbackUrl) }.getOrNull()
             ?: throw YunlefunAccountException.InvalidCallback()
-        if (!fragment.startsWith(CALLBACK_RESULT_PREFIX) || fragment.length >= MAX_CALLBACK_FRAGMENT_LENGTH) {
+        if (uri.rawFragment != null) {
             throw YunlefunAccountException.InvalidCallback()
         }
-        val encoded = fragment.removePrefix(CALLBACK_RESULT_PREFIX)
-        val decodedBytes = decodeBase64Url(encoded) ?: throw YunlefunAccountException.InvalidCallback()
-        val payload = runCatching {
-            Json.parseToJsonElement(decodedBytes.toString(Charsets.UTF_8)).jsonObject
-        }.getOrElse { throw YunlefunAccountException.InvalidCallback() }
-
-        if (!ALLOWED_FRAGMENT_KEYS.containsAll(payload.keys)) {
+        val values = parseQueryParams(uri.rawQuery) ?: throw YunlefunAccountException.InvalidCallback()
+        for (forbidden in FORBIDDEN_CALLBACK_KEYS) {
+            if (forbidden in values) throw YunlefunAccountException.InvalidCallback()
+        }
+        val payloadIss = values["iss"]
+        if (payloadIss != null && payloadIss != ISSUER) {
             throw YunlefunAccountException.InvalidCallback()
         }
-        val payloadNonce = (payload["nonce"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-        val payloadIss = (payload["iss"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-        val ok = (payload["ok"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
-        if (payloadNonce != nonce || payloadIss != ISSUER || ok == null) {
+        if (values["state"] != state) {
             throw YunlefunAccountException.InvalidCallback()
         }
-        if (!ok) {
-            if (payload["code"] != null) {
-                throw YunlefunAccountException.InvalidCallback()
-            }
-            return when ((payload["reason"] as? JsonPrimitive)?.takeIf { it.isString }?.content) {
+        val error = values["error"]
+        if (error != null) {
+            if ("code" in values) throw YunlefunAccountException.InvalidCallback()
+            return when (error) {
                 "access_denied" -> Callback.Denied
                 "account_selection_required" -> Callback.SelectAccountOnWeb
                 else -> throw YunlefunAccountException.AuthorizationFailed()
             }
         }
-        if (payload["reason"] != null) {
-            throw YunlefunAccountException.InvalidCallback()
-        }
-        val code = (payload["code"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-            ?: throw YunlefunAccountException.InvalidCallback()
+        val code = values["code"] ?: throw YunlefunAccountException.InvalidCallback()
         if (!CODE_REGEX.matches(code)) {
             throw YunlefunAccountException.InvalidCallback()
         }
         return Callback.Authorized(
             mapOf(
-                "action" to "exchangeSsoCode",
-                "clientId" to CLIENT_ID,
-                "redirectUri" to REDIRECT_URI,
-                "scope" to SCOPE,
+                "grant_type" to "authorization_code",
+                "client_id" to CLIENT_ID,
+                "redirect_uri" to REDIRECT_URI,
                 "code" to code,
-                "nonce" to nonce,
-                "codeVerifier" to verifier,
+                "code_verifier" to verifier,
+                "resource" to RESOURCE,
             ),
         )
     }
@@ -184,38 +177,70 @@ class YunlefunSSO(
     internal enum class CallbackTarget { NATIVE, WEB }
 
     companion object {
-        const val ISSUER = "https://www.yunle.fun"
-        const val CLIENT_ID = "cook-mobile"
+        const val ISSUER = "https://auth.yunle.fun/api/auth"
+        const val AUTHORIZE_ENDPOINT = "$ISSUER/oauth2/authorize"
+        const val TOKEN_ENDPOINT = "$ISSUER/oauth2/token"
+        const val USERINFO_ENDPOINT = "$ISSUER/oauth2/userinfo"
+        const val REVOKE_ENDPOINT = "$ISSUER/oauth2/revoke"
+        const val APP_AUTHORIZE_ENDPOINT = "https://auth.yunle.fun/auth/app"
+        const val CLIENT_ID = "cook-android"
+        const val RESOURCE = "https://api.yunle.fun"
         internal const val CALLBACK_HOST = "cook.yunyoujun.cn"
-        const val REDIRECT_URI = "https://$CALLBACK_HOST/auth/callback?platform=native"
-        const val SCOPE = "identity:bootstrap"
+        internal const val CALLBACK_PATH = "/auth/callback"
+        const val REDIRECT_URI = "https://$CALLBACK_HOST$CALLBACK_PATH"
+        const val SCOPE = "openid profile email offline_access"
         const val LIFETIME_MS = 600_000L
 
-        private const val CALLBACK_RESULT_PREFIX = "ylf_sso="
         private const val MAX_CALLBACK_FRAGMENT_LENGTH = 4096
         internal val MAX_CALLBACK_LENGTH = REDIRECT_URI.length + MAX_CALLBACK_FRAGMENT_LENGTH
-        private val ALLOWED_FRAGMENT_KEYS = setOf("nonce", "iss", "ok", "code", "reason")
-        private val CODE_REGEX = Regex("^[A-Za-z0-9_-]{43}$")
-        private val BASE64URL_REGEX = Regex("^[A-Za-z0-9_-]+$")
+        private val FORBIDDEN_CALLBACK_KEYS = setOf("access_token", "refresh_token", "id_token", "ticket", "session")
+        private val CODE_REGEX = Regex("^[A-Za-z0-9._~-]{8,2048}$")
 
         fun isCallback(rawUrl: String): Boolean {
-            val withoutFragment = rawUrl.substringBefore('#')
-            return withoutFragment == REDIRECT_URI
+            val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+            return uri.scheme.equals("https", ignoreCase = true) &&
+                uri.host.equals(CALLBACK_HOST, ignoreCase = true) &&
+                uri.rawUserInfo == null &&
+                uri.port in listOf(-1, 443) &&
+                uri.rawPath == CALLBACK_PATH
         }
 
-        internal fun isSignInCallback(rawUrl: String): Boolean =
-            isCallback(rawUrl) && rawUrl.substringAfter('#', "").startsWith(CALLBACK_RESULT_PREFIX)
+        private fun decodeQueryComponent(raw: String): String? =
+            runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrNull()
+
+        internal fun parseQueryParams(rawQuery: String?): Map<String, String>? {
+            if (rawQuery.isNullOrEmpty()) return emptyMap()
+            val map = LinkedHashMap<String, String>()
+            for (part in rawQuery.split('&')) {
+                val eq = part.indexOf('=')
+                if (eq <= 0) return null
+                val key = decodeQueryComponent(part.substring(0, eq)) ?: return null
+                val value = decodeQueryComponent(part.substring(eq + 1)) ?: return null
+                if (key in map) return null
+                map[key] = value
+            }
+            return map
+        }
+
+        internal fun queryState(rawUrl: String): String? {
+            val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return null
+            if (!isCallback(rawUrl) || uri.rawFragment != null) return null
+            return parseQueryParams(uri.rawQuery)?.get("state")?.takeIf { it.isNotEmpty() }
+        }
+
+        internal fun isSignInCallback(rawUrl: String): Boolean {
+            val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+            if (!isCallback(rawUrl) || uri.rawFragment != null) return false
+            val params = parseQueryParams(uri.rawQuery) ?: return false
+            return !params["state"].isNullOrEmpty() && ("code" in params || "error" in params)
+        }
 
         internal fun callbackTarget(rawUrl: String): CallbackTarget? {
+            if (!isCallback(rawUrl)) return null
             val url = runCatching { URI(rawUrl) }.getOrNull() ?: return null
-            if (!url.scheme.equals("https", ignoreCase = true) ||
-                !url.host.equals(CALLBACK_HOST, ignoreCase = true) ||
-                url.rawUserInfo != null || url.port !in listOf(-1, 443) ||
-                url.rawPath != "/auth/callback"
-            ) return null
             val targetsNative = url.rawQuery?.split('&')?.any { item ->
-                Uri.decode(item.substringBefore('=')) == "platform" &&
-                    Uri.decode(item.substringAfter('=', "")) == "native"
+                decodeQueryComponent(item.substringBefore('=')) == "platform" &&
+                    decodeQueryComponent(item.substringAfter('=', "")) == "native"
             } == true
             return if (targetsNative) CallbackTarget.NATIVE else CallbackTarget.WEB
         }
@@ -246,12 +271,13 @@ data class YunlefunAccount(
     @SerialName("sub") val id: String,
     val name: String? = null,
     val username: String? = null,
+    @SerialName("preferred_username") val preferredUsername: String? = null,
     val status: String? = null,
     @SerialName("is_anonymous") val isAnonymous: Boolean? = null,
     val picture: String? = null,
 ) {
     val displayName: String
-        get() = listOfNotNull(name, username)
+        get() = listOfNotNull(name, preferredUsername, username)
             .map { it.trim() }
             .firstOrNull { it.isNotEmpty() } ?: "云乐坊用户"
 
@@ -282,7 +308,7 @@ data class YunlefunCredential(
 }
 
 /**
- * 仅访问固定 HTTPS 端点，不接收重定向，不共享 Cookie，也不记录凭据。
+ * 仅访问固定 OAuth 2.1 HTTPS 端点（`auth.yunle.fun`），不接收重定向，不共享 Cookie，也不记录凭据。
  * 对齐 iOS `YunlefunAccountService.swift`。
  */
 class YunlefunAccountService(
@@ -290,33 +316,19 @@ class YunlefunAccountService(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun signIn(fields: Map<String, String>, deviceID: String): YunlefunCredential {
-        val bodyText = sendAccountRequest(
-            url = TICKET_URL,
-            method = "POST",
-            fields = fields,
-            origin = COOK_ORIGIN,
-        )
-        return exchangeTicket(bodyText, deviceID = deviceID)
-    }
+    suspend fun signIn(fields: Map<String, String>, deviceID: String): YunlefunCredential =
+        requestToken(fields = fields, deviceID = deviceID, fallbackSubjectFromUserInfo = true)
 
     internal suspend fun signInWithWeChat(code: String, deviceID: String): YunlefunCredential {
-        validateWeChatCode(code)
-        val response = weChatRequest("exchangeCookWeChatCode", mapOf("code" to code))
-        return exchangeWeChatTicket(response, deviceID)
+        throw WeChatAccountException(WeChatAccountException.Reason.UNAVAILABLE)
     }
 
     internal suspend fun bindWeChat(code: String, credential: YunlefunCredential) {
-        validateWeChatCode(code)
-        if (!credential.isValid()) throw YunlefunAccountException.ExpiredSession()
-        val response = weChatRequest("bindCookWeChat", mapOf("code" to code), credential = credential)
-        if (response.keys != setOf("ok")) throw YunlefunAccountException.InvalidResponse()
+        throw WeChatAccountException(WeChatAccountException.Reason.UNAVAILABLE)
     }
 
     internal suspend fun weChatSignupCaptcha(deviceID: String): WeChatSignupCaptcha {
-        val response = weChatRequest("cookSignupCaptcha", deviceID = deviceID)
-        val image = response.requiredWeChatString("image", 200_050)
-        return WeChatSignupCaptcha(image, response.requiredWeChatString("challenge", 4096))
+        throw WeChatAccountException(WeChatAccountException.Reason.UNAVAILABLE)
     }
 
     internal suspend fun sendWeChatSignupSms(
@@ -324,102 +336,28 @@ class YunlefunAccountService(
         captcha: Pair<String, String>?,
         deviceID: String,
     ): String {
-        if (!WECHAT_SIGNUP_PHONE.matches(phone)) throw YunlefunAccountException.InvalidResponse()
-        val fields = buildMap {
-            put("phone", phone)
-            if (captcha != null) {
-                put("captchaChallenge", captcha.first)
-                put("captchaAnswer", captcha.second)
-            }
-        }
-        return weChatRequest("sendCookSignupSms", fields, deviceID)
-            .requiredWeChatString("challenge", 4096)
+        throw WeChatAccountException(WeChatAccountException.Reason.UNAVAILABLE)
     }
 
     internal suspend fun verifyWeChatSignupSms(challenge: String, otp: String, deviceID: String): WeChatSignupNext {
-        if (!WECHAT_SIGNUP_OTP.matches(otp) || challenge.length !in 1..4096) {
-            throw WeChatAccountException(WeChatAccountException.Reason.INVALID_OTP)
-        }
-        val response = weChatRequest("verifyCookSignupSms", mapOf("challenge" to challenge, "otp" to otp), deviceID)
-        return when (response["next"]) {
-            JsonPrimitive("existing") -> {
-                if ("proof" in response) throw YunlefunAccountException.InvalidResponse()
-                WeChatSignupNext.ExistingAccount
-            }
-            JsonPrimitive("confirm") -> WeChatSignupNext.Confirm(response.requiredWeChatString("proof", 4096))
-            else -> throw YunlefunAccountException.InvalidResponse()
-        }
+        throw WeChatAccountException(WeChatAccountException.Reason.UNAVAILABLE)
     }
 
     internal suspend fun registerWithWeChat(proof: String, code: String, deviceID: String): YunlefunCredential {
-        validateWeChatCode(code)
-        if (proof.length !in 1..4096) throw WeChatAccountException(WeChatAccountException.Reason.RESTART_SIGNUP)
-        val response = try {
-            weChatRequest(WECHAT_REGISTER_ACTION, mapOf("proof" to proof, "code" to code), deviceID)
-        } catch (error: YunlefunAccountException) {
-            if (error !is YunlefunAccountException.Unavailable && error !is YunlefunAccountException.InvalidResponse) throw error
-            throw WeChatAccountException(WeChatAccountException.Reason.SIGNUP_UNCONFIRMED)
-        }
-        return try {
-            exchangeWeChatTicket(response, deviceID)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            throw WeChatAccountException(WeChatAccountException.Reason.ACCOUNT_CREATED)
-        }
-    }
-
-    private suspend fun weChatRequest(
-        action: String,
-        fields: Map<String, String> = emptyMap(),
-        deviceID: String? = null,
-        credential: YunlefunCredential? = null,
-    ): JsonObject {
-        val data = sendAccountRequest(
-            url = TICKET_URL,
-            fields = fields + mapOf("action" to action, "clientId" to YunlefunSSO.CLIENT_ID),
-            credential = credential,
-            deviceID = deviceID,
-            origin = COOK_ORIGIN,
-            weChatAction = action,
-        )
-        val response = runCatching { Json.parseToJsonElement(data).jsonObject }
-            .getOrElse { throw YunlefunAccountException.InvalidResponse() }
-        if (response["ok"] != JsonPrimitive(true)) throw YunlefunAccountException.InvalidResponse()
-        return response
-    }
-
-    private suspend fun exchangeWeChatTicket(
-        payload: JsonObject,
-        deviceID: String,
-    ): YunlefunCredential {
-        if (payload.keys != setOf("ok", "ticket", "subject")) throw YunlefunAccountException.InvalidResponse()
-        val subject = payload.requiredWeChatString("subject", 512)
-        val credential = exchangeCustomTicket(payload.requiredWeChatString("ticket", 32_768), deviceID)
-        if (credential.subject != subject) {
-            withContext(NonCancellable) { runCatching { signOut(credential) } }
-            throw YunlefunAccountException.InvalidResponse()
-        }
-        return credential
-    }
-
-    private fun JsonObject.requiredWeChatString(key: String, maxSize: Int): String =
-        (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf {
-            it.isNotBlank() && it.toByteArray(Charsets.UTF_8).size <= maxSize
-        } ?: throw YunlefunAccountException.InvalidResponse()
-
-    private fun validateWeChatCode(code: String) {
-        if (!isWeChatAuthorizationCode(code)) throw WeChatAccountException(WeChatAccountException.Reason.AUTHORIZATION_FAILED)
+        throw WeChatAccountException(WeChatAccountException.Reason.UNAVAILABLE)
     }
 
     suspend fun refresh(credential: YunlefunCredential): YunlefunCredential {
         val next = requestToken(
-            path = "token",
             fields = mapOf(
                 "grant_type" to "refresh_token",
+                "client_id" to YunlefunSSO.CLIENT_ID,
                 "refresh_token" to credential.refreshToken,
+                "resource" to YunlefunSSO.RESOURCE,
             ),
             deviceID = credential.deviceID,
+            fallbackRefreshToken = credential.refreshToken,
+            fallbackSubjectFromUserInfo = false,
         )
         if (next.subject != credential.subject) {
             throw YunlefunAccountException.ExpiredSession()
@@ -429,7 +367,7 @@ class YunlefunAccountService(
 
     suspend fun account(credential: YunlefunCredential): YunlefunAccount {
         val bodyText = sendAccountRequest(
-            url = "${GATEWAY}user/me",
+            url = USERINFO_URL,
             method = "GET",
             credential = credential,
         )
@@ -443,98 +381,68 @@ class YunlefunAccountService(
 
     suspend fun signOut(credential: YunlefunCredential) {
         sendAccountRequest(
-            url = "${GATEWAY}user/signout",
+            url = REVOKE_URL,
             method = "POST",
-            fields = emptyMap(),
+            formFields = mapOf(
+                "token" to credential.refreshToken,
+                "client_id" to YunlefunSSO.CLIENT_ID,
+            ),
             credential = credential,
         )
     }
 
-    suspend fun supportsAccountWebHandoff(): Boolean {
-        val response = try {
-            transport.request(
-                method = "GET",
-                url = YunlefunAccountWebHandoff.ENDPOINT,
-                maxResponseBytes = 1024,
-                connectTimeoutMs = 10_000,
-                readTimeoutMs = 10_000,
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            throw YunlefunAccountException.Unavailable()
-        }
-        if (response.statusCode == 404) return false
-        if (response.statusCode != 200) throw YunlefunAccountException.Unavailable()
-        val wire = runCatching { json.decodeFromString<WebHandoffCapability>(response.bodyText) }
-            .getOrElse { throw YunlefunAccountException.InvalidResponse() }
-        return wire.supported && wire.systemBrowser
-    }
+    suspend fun supportsAccountWebHandoff(): Boolean = false
 
     suspend fun approveAccountWebHandoff(fields: Map<String, String>, credential: YunlefunCredential) {
-        if (!credential.isValid()) throw YunlefunAccountException.ExpiredSession()
-        val data = sendAccountRequest(
-            url = TICKET_URL,
-            fields = fields,
-            credential = credential,
-            origin = COOK_ORIGIN,
-        )
-        val approved = runCatching { json.decodeFromString<WebHandoffApproval>(data).ok }.getOrDefault(false)
-        if (!approved) throw YunlefunAccountException.InvalidResponse()
+        throw YunlefunAccountException.Unavailable(retryable = false)
     }
-
-    @Serializable
-    private data class WebHandoffCapability(val supported: Boolean, val systemBrowser: Boolean = false)
-
-    @Serializable
-    private data class WebHandoffApproval(val ok: Boolean)
-
-    private suspend fun exchangeTicket(bodyText: String, deviceID: String): YunlefunCredential {
-        val obj = runCatching { Json.parseToJsonElement(bodyText).jsonObject }
-            .getOrElse { throw YunlefunAccountException.InvalidResponse() }
-        val ok = obj["ok"]?.jsonPrimitive?.booleanOrNull == true
-        val ticket = obj["ticket"]?.jsonPrimitive?.takeIf { it.isString }?.content.orEmpty()
-        val forbiddenKeys = listOf("access_token", "refresh_token", "session")
-        if (!ok || ticket.isEmpty() || forbiddenKeys.any { it in obj }) {
-            throw YunlefunAccountException.InvalidResponse()
-        }
-        return exchangeCustomTicket(ticket, deviceID)
-    }
-
-    private suspend fun exchangeCustomTicket(ticket: String, deviceID: String): YunlefunCredential =
-        requestToken(
-            path = "signin/custom",
-            fields = mapOf("provider_id" to "custom", "ticket" to ticket),
-            deviceID = deviceID,
-        )
 
     private suspend fun requestToken(
-        path: String,
         fields: Map<String, String>,
         deviceID: String,
+        fallbackRefreshToken: String? = null,
+        fallbackSubjectFromUserInfo: Boolean,
     ): YunlefunCredential {
         val bodyText = sendAccountRequest(
-            url = GATEWAY + path,
+            url = TOKEN_URL,
             method = "POST",
-            fields = fields,
+            formFields = fields,
             deviceID = deviceID,
         )
         val obj = runCatching { Json.parseToJsonElement(bodyText).jsonObject }
             .getOrElse { throw YunlefunAccountException.InvalidResponse() }
         val accessToken = (obj["access_token"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-        val refreshToken = (obj["refresh_token"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-        val subject = (obj["sub"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-        val expiresInSec = (obj["expires_in"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull ?: 0.0
-        if (accessToken.isEmpty() || refreshToken.isEmpty() || subject.isEmpty() ||
+        val refreshToken = (obj["refresh_token"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            ?.takeIf { it.isNotEmpty() } ?: fallbackRefreshToken.orEmpty()
+        val idToken = (obj["id_token"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val expiresInSec = (obj["expires_in"] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull ?: 3600.0
+        if (accessToken.isEmpty() || refreshToken.isEmpty() ||
             !expiresInSec.isFinite() || expiresInSec <= 0.0 || expiresInSec > 31 * 86400.0
         ) {
             throw YunlefunAccountException.InvalidResponse()
         }
+        val expiresAtEpochMs = System.currentTimeMillis() + (expiresInSec * 1000.0).toLong()
+        val topLevelSub = (obj["sub"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+        val resolvedSub = topLevelSub
+            ?: idToken?.let(::jwtSubject)
+            ?: jwtSubject(accessToken)
+            ?: if (fallbackSubjectFromUserInfo) {
+                val probe = YunlefunCredential(accessToken, refreshToken, "", expiresAtEpochMs, deviceID)
+                val profileText = sendAccountRequest(url = USERINFO_URL, method = "GET", credential = probe)
+                val user = runCatching { json.decodeFromString<YunlefunAccount>(profileText) }
+                    .getOrElse { throw YunlefunAccountException.InvalidResponse() }
+                if (user.id.isEmpty() || user.isAnonymous == true || !user.hasUsableStatus) {
+                    throw YunlefunAccountException.InvalidResponse()
+                }
+                user.id
+            } else {
+                throw YunlefunAccountException.InvalidResponse()
+            }
         return YunlefunCredential(
             accessToken = accessToken,
             refreshToken = refreshToken,
-            subject = subject,
-            expiresAtEpochMs = System.currentTimeMillis() + (expiresInSec * 1000.0).toLong(),
+            subject = resolvedSub,
+            expiresAtEpochMs = expiresAtEpochMs,
             deviceID = deviceID,
         )
     }
@@ -542,50 +450,34 @@ class YunlefunAccountService(
     private suspend fun sendAccountRequest(
         url: String,
         method: String = "POST",
-        fields: Map<String, String>? = null,
+        formFields: Map<String, String>? = null,
         credential: YunlefunCredential? = null,
         deviceID: String? = null,
-        origin: String? = null,
-        weChatAction: String? = null,
     ): String {
         val headers = LinkedHashMap<String, String>()
         (deviceID ?: credential?.deviceID)?.let { headers["x-device-id"] = it }
-        origin?.let { headers["Origin"] = it }
         credential?.let { headers["Authorization"] = "Bearer ${it.accessToken}" }
-
-        val jsonBody = fields?.let { map ->
-            JsonObject(map.mapValues { (_, v) -> JsonPrimitive(v) }).toString()
+        val requestBody = formFields?.let { map ->
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+            map.entries.sortedBy { it.key }.joinToString("&") { (k, v) ->
+                "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
+            }
         }
-        val websiteApproval = url == TICKET_URL && fields?.get("action") == "approveCookWebHandoff"
         val response = try {
             transport.request(
                 method = method,
                 url = url,
                 headers = headers,
-                jsonBody = jsonBody,
+                jsonBody = requestBody,
                 maxResponseBytes = 256 * 1024,
             )
         } catch (e: CancellationException) {
             throw e
-        } catch (error: Exception) {
-            val retryable = !websiteApproval || (error is IOException && error !is SSLException)
-            throw YunlefunAccountException.Unavailable(retryable)
+        } catch (_: Exception) {
+            throw YunlefunAccountException.Unavailable(retryable = true)
         }
 
         if (response.statusCode !in 200..299) {
-            if (weChatAction != null) {
-                val reason = runCatching {
-                    Json.parseToJsonElement(response.bodyText).jsonObject.requiredWeChatString("reason", 128)
-                }.getOrNull()
-                if (reason == "not_authenticated") throw YunlefunAccountException.ExpiredSession()
-                val known = WeChatAccountException.Reason.entries.firstOrNull { it.wire != null && it.wire == reason }
-                val signupOutcomeUnknown = weChatAction == WECHAT_REGISTER_ACTION && reason != "not_configured" &&
-                    (response.statusCode == 408 || response.statusCode in 500..599)
-                val fallback = if (signupOutcomeUnknown) {
-                    WeChatAccountException.Reason.SIGNUP_UNCONFIRMED
-                } else WeChatAccountException.Reason.UNAVAILABLE
-                throw WeChatAccountException(known ?: fallback)
-            }
             val failure = runCatching { Json.parseToJsonElement(response.bodyText).jsonObject }.getOrNull()
             val errCode = (failure?.get("error") as? JsonPrimitive)?.takeIf { it.isString }?.content
             if (response.statusCode == 401 || errCode in setOf(
@@ -594,19 +486,23 @@ class YunlefunAccountService(
             ) {
                 throw YunlefunAccountException.ExpiredSession()
             }
-            val reason = (failure?.get("reason") as? JsonPrimitive)?.content
-            val retryable = !websiteApproval ||
-                (response.statusCode in setOf(408, 500, 502, 503, 504) && reason != "not_configured")
-            throw YunlefunAccountException.Unavailable(retryable)
+            throw YunlefunAccountException.Unavailable(retryable = true)
         }
         return response.bodyText
     }
 
+    private fun jwtSubject(token: String): String? {
+        val parts = token.split('.')
+        if (parts.size != 3) return null
+        val bytes = PkceUtils.decodeBase64Url(parts[1]) ?: return null
+        val payload = runCatching { Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)).jsonObject }.getOrNull() ?: return null
+        return (payload["sub"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+    }
+
     companion object {
-        private const val WECHAT_REGISTER_ACTION = "registerCookWeChat"
-        const val GATEWAY = "https://yunlefun-8g7ybcxc7345c490.api.tcloudbasegateway.com/auth/v1/"
-        const val TICKET_URL = "https://api.yunle.fun/sso-ticket"
-        const val COOK_ORIGIN = "https://cook.yunyoujun.cn"
+        const val TOKEN_URL = YunlefunSSO.TOKEN_ENDPOINT
+        const val USERINFO_URL = YunlefunSSO.USERINFO_ENDPOINT
+        const val REVOKE_URL = YunlefunSSO.REVOKE_ENDPOINT
     }
 }
 
@@ -1116,7 +1012,7 @@ enum class MembershipCheckReason { SCREEN, RESTORE, CHECKOUT_RETURN, PLAY_ORDER 
 internal enum class MembershipCheckResult { UPDATED, RETRYABLE_FAILURE, NOT_UPDATED }
 
 /**
- * 会员权益读取服务 (`account-api` -> `getAccount`)，对齐 iOS `MembershipService.swift`。
+ * 会员权益读取服务 (`GET /v1/account/me`)，对齐 iOS `MembershipService.swift`。
  */
 class MembershipService(
     private val transport: HttpTransport = IsolatedHttpPostTransport,
@@ -1126,12 +1022,11 @@ class MembershipService(
         if (!credential.isValid()) {
             throw YunlefunAccountException.ExpiredSession()
         }
-        val fnName = if (sandbox) "account-api-sandbox" else "account-api"
         val response = transport.request(
-            method = "POST",
-            url = "$FUNCTIONS_GATEWAY$fnName",
+            method = "GET",
+            url = ACCOUNT_ME_URL,
             headers = mapOf("Authorization" to "Bearer ${credential.accessToken}"),
-            jsonBody = JsonObject(mapOf("action" to JsonPrimitive("getAccount"))).toString(),
+            jsonBody = null,
             maxResponseBytes = 256 * 1024,
         )
         if (response.statusCode == 401) throw YunlefunAccountException.ExpiredSession()
@@ -1159,7 +1054,8 @@ class MembershipService(
     }
 
     companion object {
-        const val FUNCTIONS_GATEWAY = "https://yunlefun-8g7ybcxc7345c490.api.tcloudbasegateway.com/v1/functions/"
+        const val API_BASE = "https://api.yunle.fun/"
+        const val ACCOUNT_ME_URL = "https://api.yunle.fun/v1/account/me"
     }
 }
 
@@ -1807,6 +1703,12 @@ class YunlefunSessionManager(
                 }
             }
         }
+    }
+
+    internal fun matchesPendingSsoState(callbackUrl: String): Boolean {
+        val state = YunlefunSSO.queryState(callbackUrl) ?: return false
+        val pending = readPendingSso() ?: return false
+        return pending.isCurrentAt(System.currentTimeMillis()) && pending.state == state
     }
 
     internal suspend fun handleSsoCallbackUrl(callbackUrl: String): Result<YunlefunSignInResult> = withContext(Dispatchers.IO) {

@@ -1,6 +1,7 @@
-import type { CloudbaseFunctionCaller } from './yunlefunAuth'
 import type { UserDataRemote } from '~/utils/userDataSync'
 import { UserDataSyncError } from '~/utils/userDataSync'
+
+export type UserDataFunctionCaller = (name: string, data: Record<string, unknown>) => Promise<unknown>
 
 export const USER_DATA_FUNCTION = 'cook-user-data'
 
@@ -33,7 +34,7 @@ export async function postUserDataHttp(data: Record<string, unknown>, token: str
  * account. The function takes the account from the verified session, so the
  * client never names a uid.
  */
-export function createUserDataRemote(callFunction: CloudbaseFunctionCaller): UserDataRemote {
+export function createUserDataRemote(callFunction: UserDataFunctionCaller): UserDataRemote {
   function throwFunctionFailure(code: unknown): void {
     if (code === 'MEMBERSHIP_REQUIRED')
       throw new UserDataSyncError('membership_required')
