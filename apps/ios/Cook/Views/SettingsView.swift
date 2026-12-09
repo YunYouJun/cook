@@ -1,4 +1,5 @@
 import SwiftUI
+import YunleSupportUI
 
 /// 首页只保留账号摘要和按用途分组的入口，具体设置由各二级页管理。
 struct SettingsView: View {

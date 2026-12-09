@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import YunleSupportUI
 
 struct WeChatSignupLink: View {
     @Environment(YunlefunAccountStore.self) private var accounts

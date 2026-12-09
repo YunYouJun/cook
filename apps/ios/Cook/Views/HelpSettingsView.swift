@@ -59,53 +59,6 @@ struct HelpSettingsView: View {
     }
 }
 
-struct SettingsRowLabel: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    let title: String
-    let image: Image
-    let color: Color
-    let subtitle: String?
-
-    init(_ title: String, symbol: String, color: Color, subtitle: String? = nil) {
-        self.init(title, image: Image(systemName: symbol), color: color, subtitle: subtitle)
-    }
-
-    init(_ title: String, image: Image, color: Color, subtitle: String? = nil) {
-        self.title = title
-        self.image = image
-        self.color = color
-        self.subtitle = subtitle
-    }
-
-    var body: some View {
-        HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: 12) {
-            image
-                .resizable()
-                .scaledToFit()
-                .fontWeight(.medium)
-                .frame(width: 18, height: 18)
-                .foregroundStyle(.white)
-                .frame(width: 28, height: 28)
-                .background(color, in: RoundedRectangle(cornerRadius: 6))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.body)
-                    .foregroundStyle(.primary)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-    }
-}
-
 #Preview("帮助与反馈 · 浅色") {
     NavigationStack { HelpSettingsView() }
         .preferredColorScheme(.light)

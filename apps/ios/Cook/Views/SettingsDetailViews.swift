@@ -1,5 +1,7 @@
 import SafariServices
 import SwiftUI
+import UIKit
+import YunleSupportUI
 
 struct CookingPreferencesView: View {
     var body: some View {
@@ -55,6 +57,7 @@ struct PrivacySettingsView: View {
 
 struct AboutSettingsView: View {
     @Environment(RecipeStore.self) private var store
+    @Environment(\.openURL) private var openURL
     @State private var browser = SettingsWebsitePresenter()
     private static let legacyURL = URL(string: "https://v1.cook.yunyoujun.cn")!
 
@@ -67,12 +70,8 @@ struct AboutSettingsView: View {
 
     var body: some View {
         List {
-            Section("App 备案") {
-                Text("苏ICP备2023020936号-2A")
-                    .textSelection(.enabled)
-                Link(destination: URL(string: "https://beian.miit.gov.cn/")!) {
-                    Label("工信部备案查询", systemImage: "arrow.up.right.square")
-                }
+            AppFilingSection(filingNumber: "苏ICP备2023020936号-2A") { filing in
+                UIPasteboard.general.string = filing
             }
             Section {
                 LabeledContent("版本", value: appVersion)
@@ -88,6 +87,11 @@ struct AboutSettingsView: View {
                 githubLink("在 GitHub 上反馈", destination: URL(string: "https://github.com/YunYouJun/cook/issues")!)
                 githubLink("参与讨论", destination: URL(string: "https://github.com/YunYouJun/cook/discussions")!)
             }
+            SupportAppsSection(currentProductID: "cook") { openURL($0) }
+            SupportSocialSection(
+                openWebsite: { openURL($0) },
+                copyOfficialAccount: { UIPasteboard.general.string = $0 }
+            )
             Section {
                 Button { browser.open(Self.legacyURL) } label: {
                     Text("怀旧版本")
@@ -112,10 +116,7 @@ struct AboutSettingsView: View {
         Link(destination: destination) {
             HStack(spacing: 12) {
                 SettingsRowLabel(title, image: Image("github"), color: Color(white: 0.12))
-                Image(systemName: "arrow.up.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
+                SettingsExternalLinkTrailing()
             }
             .contentShape(Rectangle())
         }

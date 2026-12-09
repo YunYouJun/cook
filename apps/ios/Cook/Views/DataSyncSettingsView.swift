@@ -3,6 +3,7 @@ import CookCore
 import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
+import YunleSupportUI
 
 struct DataSyncSettingsView: View {
     @Environment(RecipeStore.self) private var store

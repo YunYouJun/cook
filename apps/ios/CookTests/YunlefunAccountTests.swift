@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import XCTest
+import YunleAuth
 @testable import Cook
 
 private func callback(
@@ -957,5 +958,59 @@ final class YunlefunAccountServiceTests: XCTestCase {
             let requests = await transport.requests
             XCTAssertEqual(requests.count, 1)
         }
+    }
+}
+
+@MainActor
+final class YunlefunSharedAccountHintTests: XCTestCase {
+    func testSSOPromptCanBeOmittedForSharedHintContinuation() throws {
+        let defaultSSO = try YunlefunSSO()
+        let defaultItems = URLComponents(url: defaultSSO.authorizationURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        XCTAssertEqual(defaultItems.first(where: { $0.name == "prompt" })?.value, "login select_account")
+
+        let continueSSO = try YunlefunSSO(prompt: nil)
+        let continueItems = URLComponents(url: continueSSO.authorizationURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        XCTAssertNil(continueItems.first(where: { $0.name == "prompt" }))
+    }
+
+    func testStoreSyncsSharedHintOnSignInAndSignOutWhilePreservingForeignGuestHint() async throws {
+        let service = AccountServiceStub()
+        let vault = MemoryYunlefunAccountVault()
+        let hintStore = InMemorySharedAccountHintStorage()
+        let foreignHint = YunleSharedAccountHint(
+            uid: "foreign-user",
+            displayName: "云生用户",
+            avatarURL: "https://cdn.yunle.fun/life.png",
+            sourceApp: "life",
+            updatedAtMs: 123
+        )
+        hintStore.writeHint(foreignHint)
+
+        let guestStore = YunlefunAccountStore(
+            service: service,
+            vault: vault,
+            authorization: AuthorizationStub(),
+            sharedHintStore: hintStore
+        )
+        await guestStore.restore()
+        XCTAssertNil(guestStore.account)
+        XCTAssertEqual(guestStore.sharedHint, foreignHint)
+        XCTAssertEqual(hintStore.readHint(), foreignHint)
+
+        vault.credential = service.credential
+        let signedInStore = YunlefunAccountStore(
+            service: service,
+            vault: vault,
+            authorization: AuthorizationStub(),
+            sharedHintStore: hintStore
+        )
+        await signedInStore.restore()
+        XCTAssertEqual(signedInStore.sharedHint?.uid, "user-1")
+        XCTAssertEqual(signedInStore.sharedHint?.sourceApp, "cook")
+        XCTAssertEqual(hintStore.readHint()?.uid, "user-1")
+
+        await signedInStore.signOut()
+        XCTAssertNil(signedInStore.sharedHint)
+        XCTAssertNil(hintStore.readHint())
     }
 }

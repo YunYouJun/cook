@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import YunleAuth
 
 /// 云乐坊身份与 SwiftData / CloudKit 完全独立，不以登录、退出或切换账号迁移做菜数据。
 @MainActor @Observable
@@ -28,6 +29,7 @@ final class YunlefunAccountStore {
     }
 
     private(set) var account: YunlefunAccount?
+    private(set) var sharedHint: YunleSharedAccountHint?
     private(set) var isBusy = false
     private(set) var message: String?
     private(set) var canRetry = false
@@ -40,6 +42,7 @@ final class YunlefunAccountStore {
     @ObservationIgnored private let authorization: YunlefunAuthorizing
     @ObservationIgnored private let weChat: WeChatAuthorizing
     @ObservationIgnored private let appAuthorization: YunlefunAppAuthorization
+    @ObservationIgnored private let sharedHintStore: any YunleSharedAccountHintStorage
     @ObservationIgnored private var credential: YunlefunCredential?
     @ObservationIgnored private var rejectedAccessToken: String?
     @ObservationIgnored private var didRestore = false
@@ -59,7 +62,8 @@ final class YunlefunAccountStore {
          vault: YunlefunAccountVault? = nil,
          authorization: YunlefunAuthorizing? = nil,
          weChat: WeChatAuthorizing? = nil,
-         appAuthorization: YunlefunAppAuthorization? = nil) {
+         appAuthorization: YunlefunAppAuthorization? = nil,
+         sharedHintStore: (any YunleSharedAccountHintStorage)? = nil) {
         self.service = service ?? YunlefunAccountService()
         self.vault = vault ?? KeychainYunlefunAccountVault()
         self.authorization = authorization ?? SystemYunlefunAuthorization()
@@ -68,6 +72,51 @@ final class YunlefunAccountStore {
         self.appAuthorization = appAuthorization ?? (authorization == nil
             ? YunlefunAppAuthorization()
             : YunlefunAppAuthorization(openApp: { _ in false }))
+        let resolvedHintStore = sharedHintStore ?? (vault == nil
+            ? KeychainSharedAccountHintStore()
+            : InMemorySharedAccountHintStorage())
+        self.sharedHintStore = resolvedHintStore
+        self.sharedHint = resolvedHintStore.readHint()
+    }
+
+    func makeAccountClient() -> YunleAccountClient {
+        let config = YunleAuthConfig(
+            issuerURL: YunlefunSSO.issuer,
+            clientID: YunlefunSSO.clientID,
+            redirect: .https(URL(string: YunlefunSSO.redirectURI)!),
+            resource: YunlefunSSO.resource,
+            scopes: YunlefunSSO.scope.split(separator: " ").map(String.init),
+            storageNamespace: "cook-ios",
+            promptPolicy: .verifiedHTTPS,
+            requireIss: true,
+            keychainService: "fun.yunle.cook.account"
+        )
+        return YunleAccountClient(config: config)
+    }
+
+    func reloadSharedHint() {
+        guard account == nil else { return }
+        sharedHint = sharedHintStore.readHint()
+    }
+
+    private func publishSharedHint(for user: YunlefunAccount) {
+        let hint = YunleSharedAccountHint(
+            uid: user.id,
+            displayName: user.displayName,
+            avatarURL: user.avatarURL?.absoluteString,
+            sourceApp: "cook"
+        )
+        sharedHintStore.writeHint(hint)
+        sharedHint = hint
+    }
+
+    private func clearOwnedSharedHintIfNeeded(forUID uid: String? = nil) {
+        if let uid, let existing = sharedHintStore.readHint(), existing.uid != uid {
+            sharedHint = existing
+            return
+        }
+        sharedHintStore.writeHint(nil)
+        sharedHint = nil
     }
 
     func restore() async {
@@ -196,16 +245,17 @@ final class YunlefunAccountStore {
         return next
     }
 
-    func signIn() async {
+    func signIn(switchAccount: Bool = false) async {
+        let promptValue: String? = (!switchAccount && sharedHint != nil) ? nil : "login select_account"
         await completeSignIn {
             let fields: [String: String]
-            switch try await appAuthorization.authorize(YunlefunSSO()) {
+            switch try await appAuthorization.authorize(try YunlefunSSO(prompt: promptValue)) {
             case .authorized(let approvedFields):
                 fields = approvedFields
             case .useWeb:
                 // Start a new transaction after the app attempt has been invalidated.
                 try Task.checkCancellation()
-                let transaction = try YunlefunSSO()
+                let transaction = try YunlefunSSO(prompt: promptValue)
                 let callback = try await authorization.authorize(transaction)
                 fields = try transaction.exchangeFields(callback: callback)
             }
@@ -294,6 +344,7 @@ final class YunlefunAccountStore {
         rejectedAccessToken = nil
         offlineSubject = next.subject
         account = user
+        publishSharedHint(for: user)
         sessionRevision = UUID()
         canRetry = false
     }
@@ -310,12 +361,14 @@ final class YunlefunAccountStore {
         defer { isBusy = false }
         do {
             let previous = try vault.load()
+            let previousUID = account?.id ?? previous?.subject
             try vault.clear()
             clearApprovedWebsite()
             credential = nil
             rejectedAccessToken = nil
             offlineSubject = nil
             account = nil
+            clearOwnedSharedHintIfNeeded(forUID: previousUID)
             sessionRevision = UUID()
             message = nil
             weChatBindingMessage = nil
@@ -343,6 +396,7 @@ final class YunlefunAccountStore {
                 rejectedAccessToken = nil
                 offlineSubject = nil
                 account = nil
+                reloadSharedHint()
                 return
             }
             credential = current
@@ -359,10 +413,12 @@ final class YunlefunAccountStore {
             try Task.checkCancellation()
             if account?.id != user.id { sessionRevision = UUID() }
             account = user
+            publishSharedHint(for: user)
             restoreApprovedWebsite()
         } catch is CancellationError {
             canRetry = true
         } catch YunlefunAccountError.expiredSession {
+            let expiredUID = account?.id ?? credential?.subject
             if account != nil || credential != nil { sessionRevision = UUID() }
             account = nil
             credential = nil
@@ -371,6 +427,7 @@ final class YunlefunAccountStore {
             do {
                 try vault.clear()
                 clearApprovedWebsite()
+                clearOwnedSharedHintIfNeeded(forUID: expiredUID)
                 message = YunlefunAccountError.expiredSession.localizedDescription
             } catch { message = errorMessage(error) }
         } catch {

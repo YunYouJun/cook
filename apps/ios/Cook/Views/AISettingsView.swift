@@ -1,4 +1,5 @@
 import SwiftUI
+import YunleSupportUI
 
 /// Membership checks send account authorization, never cooking text or a personal API key.
 struct AISettingsView: View {

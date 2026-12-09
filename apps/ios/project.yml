@@ -10,7 +10,7 @@ options:
 packages:
   YunleSupport:
     url: https://github.com/YunLeFun/ylf.git
-    revision: 7105cd67a9fd4830d04ee66d1d09224d90171b6d # v0.3.0
+    revision: 66eefa2c2c87a100c0a695f1790f111ecb1bfd83 # v0.5.0
   CookCore:
     path: CookCore
 settings:
@@ -47,6 +47,8 @@ targets:
         product: YunleAuth
       - package: YunleSupport
         product: YunleAuthBrowser
+      - package: YunleSupport
+        product: YunleAccountUI
       - package: CookCore
     preBuildScripts:
       - name: Prepare WeChat OpenSDK for enabled device builds
@@ -113,6 +115,9 @@ targets:
     entitlements:
       path: Cook/Cook.entitlements
       properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)$(CFBundleIdentifier)
+          - $(AppIdentifierPrefix)fun.yunle.shared.account-hint
         aps-environment: development
         # 账号通用链接和菜谱分享使用不同域名，避免旧版应用拦截菜谱链接。
         com.apple.developer.associated-domains:

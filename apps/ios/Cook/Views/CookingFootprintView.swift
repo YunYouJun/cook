@@ -1,6 +1,7 @@
 import CookCore
 import SwiftData
 import SwiftUI
+import YunleSupportUI
 
 struct CookingFootprintLink: View {
     @Environment(CookedRecipeRecords.self) private var records

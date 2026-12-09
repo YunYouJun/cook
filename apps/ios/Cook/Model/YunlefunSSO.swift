@@ -21,13 +21,15 @@ struct YunlefunSSO {
     let nonce: String
     let verifier: String
     let createdAt: Date
+    let prompt: String?
 
     var state: String { nonce }
 
-    init(now: Date = Date()) throws {
+    init(now: Date = Date(), prompt: String? = "login select_account") throws {
         nonce = try Self.randomToken()
         verifier = try Self.randomToken()
         createdAt = now
+        self.prompt = prompt
     }
 
     var authorizationURL: URL { authorizationURL(endpoint: Self.authorizeEndpoint) }
@@ -35,7 +37,7 @@ struct YunlefunSSO {
 
     private func authorizationURL(endpoint: String) -> URL {
         var url = URLComponents(string: endpoint)!
-        url.queryItems = [
+        var items = [
             URLQueryItem(name: "response_type", value: "code"),
             URLQueryItem(name: "client_id", value: Self.clientID),
             URLQueryItem(name: "redirect_uri", value: Self.redirectURI),
@@ -44,8 +46,11 @@ struct YunlefunSSO {
             URLQueryItem(name: "code_challenge", value: PkceUtils.sha256Base64URL(Data(verifier.utf8))),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "resource", value: Self.resource),
-            URLQueryItem(name: "prompt", value: "login select_account"),
         ]
+        if let prompt, !prompt.isEmpty {
+            items.append(URLQueryItem(name: "prompt", value: prompt))
+        }
+        url.queryItems = items
         return url.url!
     }
 

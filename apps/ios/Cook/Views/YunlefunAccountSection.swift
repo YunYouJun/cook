@@ -1,5 +1,7 @@
 import SafariServices
 import SwiftUI
+import YunleAccountUI
+import YunleSupportUI
 
 /// 类似系统设置的账号摘要；登录与会话提示仍可直接从首页操作。
 struct YunlefunAccountSection: View {
@@ -12,7 +14,7 @@ struct YunlefunAccountSection: View {
                     YunlefunAccountView()
                 } label: {
                     HStack(spacing: 14) {
-                        AccountAvatar(url: account.avatarURL, size: 56)
+                        YunleAccountAvatar(url: account.avatarURL, size: 56, isAuthenticated: true)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(account.displayName).font(.title3.weight(.semibold))
                                 .foregroundStyle(.primary)
@@ -51,20 +53,13 @@ struct YunlefunAccountView: View {
         List {
             if let account = accounts.account {
                 Section {
-                    VStack(spacing: 12) {
-                        AccountAvatar(url: account.avatarURL, size: 72)
-                        VStack(spacing: 4) {
-                            Text(account.displayName).font(.title2.weight(.semibold))
-                            if let username = account.username, !username.isEmpty {
-                                Text("@\(username)").font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .overlay(alignment: .topTrailing) { AccountActivityIndicator() }
+                    YunleAccountHeaderView(
+                        displayName: account.displayName,
+                        subtitle: account.username.flatMap { $0.isEmpty ? nil : "@\($0)" },
+                        avatarURL: account.avatarURL,
+                        isBusy: accounts.isBusy
+                    )
                     .accessibilityElement(children: .combine)
-                    .accessibilityValue(accounts.isBusy ? "正在更新账号" : "")
                     .listRowBackground(Color.clear)
                 }
                 Section {
@@ -97,21 +92,31 @@ struct YunlefunAccountView: View {
             if accounts.message != nil || accounts.canRetry {
                 Section { AccountSessionStatus() }
             }
-            if accounts.account != nil {
+            if let account = accounts.account {
                 Section {
-                    let canResume = accounts.approvedWebsite?.entry == .delete
-                    websiteRow(canResume ? "继续打开注销入口" : "申请注销账号", symbol: "person.crop.circle.badge.minus", color: .gray,
-                               subtitle: canResume ? "沿用本次浏览器授权" : nil,
-                               isOpening: preparingWebsite?.entry == .delete) {
-                        openAccountWebsite(.delete)
+                    NavigationLink {
+                        YunleAccountDeletionView(
+                            client: accounts.makeAccountClient(),
+                            configuration: YunleAccountDeletionConfiguration(
+                                appName: "云食册",
+                                currentUID: account.id,
+                                displayName: account.displayName,
+                                localDataNote: "这台设备上的收藏、冰箱食材与私人菜谱不受影响。",
+                                supportURL: URL(string: "https://support.yunle.fun/contact?product=cook")
+                            ),
+                            onSignOutInstead: { Task { await accounts.signOut() } },
+                            onDeletionSubmitted: { _ in Task { await accounts.signOut() } }
+                        )
+                    } label: {
+                        SettingsRowLabel("申请注销账号", symbol: "person.crop.circle.badge.minus", color: .red)
                     }
-                        .disabled(accounts.isBusy || preparingWebsite != nil)
-                        .accessibilityIdentifier("account.delete")
+                    .disabled(accounts.isBusy)
+                    .accessibilityIdentifier("account.delete")
                     Button("退出登录", role: .destructive) { Task { await accounts.signOut() } }
                         .disabled(accounts.isBusy)
                         .accessibilityIdentifier("account.signOut")
                 } footer: {
-                    Text("注销需要在云乐坊网站核对账号并确认。退出登录仅影响这台设备，保留现有的收藏、冰箱和私人菜谱。")
+                    Text("应用内支持发起 30 天冷静期注销；退出登录仅影响这台设备，保留现有的收藏、冰箱和私人菜谱。")
                 }
             }
         }
@@ -302,21 +307,54 @@ private struct AccountSignInButton: View {
 
     var body: some View {
         if #available(iOS 17.4, *) {
-            Button { Task { await accounts.signIn() } } label: {
-                HStack(spacing: 14) {
-                    AccountAvatar(url: nil, size: 56)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("登录云乐坊账号").font(.headline)
-                        Text("不登录也能使用做菜功能").font(.subheadline).foregroundStyle(.secondary)
+            Group {
+                if let hint = accounts.sharedHint {
+                    Button { Task { await accounts.signIn(switchAccount: false) } } label: {
+                        HStack(spacing: 14) {
+                            YunleAccountAvatar(
+                                url: YunleAccountAvatar.validatedAvatarURL(hint.avatarURL),
+                                size: 56,
+                                isAuthenticated: false
+                            )
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("继续使用「\(hint.displayName)」").font(.headline)
+                                Text("已在本机其他云乐坊应用中登录").font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 8)
+                            AccountActivityIndicator()
+                        }
+                        .padding(.vertical, 6)
                     }
-                    Spacer(minLength: 8)
-                    AccountActivityIndicator()
+                    .disabled(accounts.isBusy)
+                    .accessibilityValue(accounts.isBusy ? "正在处理账号" : "")
+                    .accessibilityIdentifier("account.signIn")
+
+                    Button("使用其他账号登录") {
+                        Task { await accounts.signIn(switchAccount: true) }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .disabled(accounts.isBusy)
+                    .accessibilityIdentifier("account.switchAccount")
+                } else {
+                    Button { Task { await accounts.signIn(switchAccount: false) } } label: {
+                        HStack(spacing: 14) {
+                            YunleAccountAvatar(url: nil, size: 56, isAuthenticated: false)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("登录云乐坊账号").font(.headline)
+                                Text("不登录也能使用做菜功能").font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 8)
+                            AccountActivityIndicator()
+                        }
+                        .padding(.vertical, 6)
+                    }
+                    .disabled(accounts.isBusy)
+                    .accessibilityValue(accounts.isBusy ? "正在处理账号" : "")
+                    .accessibilityIdentifier("account.signIn")
                 }
-                .padding(.vertical, 6)
             }
-            .disabled(accounts.isBusy)
-            .accessibilityValue(accounts.isBusy ? "正在处理账号" : "")
-            .accessibilityIdentifier("account.signIn")
+            .onAppear { accounts.reloadSharedHint() }
             YunlefunAppAuthorizationStatus()
         } else {
             Text("升级至 iOS 17.4 后可登录云乐坊账号").foregroundStyle(.secondary)
@@ -368,25 +406,5 @@ private struct AccountSessionStatus: View {
             Button("退出本机账号", role: .destructive) { Task { await accounts.signOut() } }
                 .disabled(accounts.isBusy)
         }
-    }
-}
-
-private struct AccountAvatar: View {
-    let url: URL?
-    let size: CGFloat
-
-    var body: some View {
-        AsyncImage(url: url) { phase in
-            if let image = phase.image {
-                image.resizable().scaledToFill()
-            } else {
-                Image(systemName: "person.crop.circle.fill")
-                    .resizable().scaledToFit().foregroundStyle(.gray.opacity(0.45))
-            }
-        }
-        .frame(width: size, height: size)
-        .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Circle())
-        .clipShape(Circle())
-        .accessibilityHidden(true)
     }
 }
