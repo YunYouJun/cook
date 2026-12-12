@@ -22,7 +22,7 @@
 因不可抗力，小程序因跳转 B 站视频而被判定为导流违规下架。
 将不再提供小程序版本。
 
-<!-- ![微信小程序版本](./public/search-cook.png) -->
+<!-- ![微信小程序版本](apps/web/public/search-cook.png) -->
 
 ## 说明
 
