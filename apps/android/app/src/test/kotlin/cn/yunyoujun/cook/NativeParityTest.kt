@@ -477,7 +477,7 @@ class NativeParityTest {
         val service = FridgeVisionService(transport)
         val credential = YunlefunCredential("fixture-token", "refresh", "fixture-member", Long.MAX_VALUE, "device")
         val provider = service.memberProvider(credential)
-        assertEquals(FridgeVisionProvider.CLOUDBASE, provider)
+        assertEquals(FridgeVisionProvider.DEEPSEEK, provider)
         assertEquals("GET", transport.method)
         assertNull(transport.body)
         val jpeg = byteArrayOf(-1, -40, -1, -39)
@@ -485,7 +485,7 @@ class NativeParityTest {
         assertEquals("POST", transport.method)
         val body = Json.parseToJsonElement(requireNotNull(transport.body)).jsonObject
         assertEquals(setOf("schemaVersion", "consentVersion", "provider", "image"), body.keys)
-        assertEquals("cloudbase", body.getValue("provider").jsonPrimitive.content)
+        assertEquals("deepseek", body.getValue("provider").jsonPrimitive.content)
         assertEquals("1", body.getValue("consentVersion").jsonPrimitive.content)
         assertFalse(requireNotNull(transport.body).contains("fixture-token"))
 
@@ -518,7 +518,7 @@ class NativeParityTest {
             this.method = method
             body = jsonBody
             return when {
-                method == "GET" -> HttpResponsePayload(200, """{"ok":true,"schemaVersion":1,"member":true,"provider":"cloudbase"}""")
+                method == "GET" -> HttpResponsePayload(200, """{"ok":true,"schemaVersion":1,"member":true,"provider":"deepseek"}""")
                 providerChanged -> HttpResponsePayload(409, """{"ok":false,"code":"PROVIDER_CHANGED"}""")
                 else -> HttpResponsePayload(200, """{"ok":true,"schemaVersion":1,"ingredients":["鸡蛋","番茄"]}""")
             }

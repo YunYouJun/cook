@@ -306,7 +306,7 @@ internal fun CookSearchIntentReview(
     }
 
     if (confirmSend) {
-        val recipient = if (mode == AiProviderMode.MANAGED_MEMBERSHIP) "云乐坊（腾讯云 CloudBase）和 DeepSeek" else "DeepSeek"
+        val recipient = if (mode == AiProviderMode.MANAGED_MEMBERSHIP) "云乐坊和 DeepSeek" else "DeepSeek"
         AlertDialog(
             onDismissRequest = { confirmSend = false },
             title = { Text("发送本次搜索？") },

@@ -549,7 +549,7 @@ internal fun AccountAndSyncScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("CloudBase 跨平台同步 (v2)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text("云乐坊跨平台同步", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Text(
                                 "需有效云乐坊会员并显式开启；关闭或退出登录时自动恢复显示本机设备库，同时保留账号离线缓存。",
                                 style = MaterialTheme.typography.bodySmall,
@@ -638,7 +638,7 @@ internal fun AccountAndSyncScreen(
             text = {
                 Text(
                     if (enabling) {
-                        "账号的收藏和浏览历史会通过腾讯云 CloudBase 跨端同步。已有本机记录可在开启后手动复制。"
+                        "账号的收藏和浏览历史会通过云乐坊服务 跨端同步。已有本机记录可在开启后手动复制。"
                     } else {
                         "现有本机收藏和浏览历史会加入当前账号并上传到云端，本机记录也会保留。"
                     },

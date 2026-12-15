@@ -127,7 +127,7 @@ final class ManagedCookAIServiceTests: XCTestCase {
                     "https://user:password@api.yunle.fun/cook-ai", "https://api.yunle.fun/v1/cook/ai/intent?token=x",
                     "https://api.yunle.fun/v1/cook/ai/intent#fragment", "https://api.yunle.fun",
                     "https://api.yunle.fun/cook-ai-intent",
-                    "https://yunlefun-8g7ybcxc7345c490.api.tcloudbasegateway.com/v1/functions/cook-ai-intent"] {
+                    "https://retired-fixture.api.tcloudbasegateway.com/v1/functions/cook-ai-intent"] {
             let invalid = service(transport, endpoint: try XCTUnwrap(URL(string: raw)))
             XCTAssertFalse(invalid.isConfigured, raw)
             do {
@@ -136,7 +136,7 @@ final class ManagedCookAIServiceTests: XCTestCase {
             } catch { XCTAssertEqual(error as? ManagedCookAIError, .unconfigured, raw) }
         }
         XCTAssertTrue(service(transport).isConfigured)
-        let httpGateway = URL(string: "https://yunlefun-8g7ybcxc7345c490.ap-shanghai.app.tcloudbase.com/cook-ai-intent")!
+        let httpGateway = URL(string: "https://retired-fixture.ap-shanghai.app.tcloudbase.com/cook-ai-intent")!
         XCTAssertFalse(service(transport, endpoint: httpGateway).isConfigured)
         XCTAssertFalse(service(transport, endpoint: httpGateway.appendingPathComponent("other")).isConfigured)
         let requests = await transport.requests

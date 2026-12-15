@@ -15,9 +15,8 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 
 enum class FridgeVisionProvider(val wireName: String, val recipient: String) {
-    QWEN("qwen", "云乐坊（腾讯云 CloudBase）和阿里云百炼"),
-    DEEPSEEK("deepseek", "云乐坊（腾讯云 CloudBase）和 DeepSeek"),
-    CLOUDBASE("cloudbase", "云乐坊使用的腾讯云 CloudBase，由托管的 DeepSeek 模型识别"),
+    QWEN("qwen", "云乐坊和阿里云百炼"),
+    DEEPSEEK("deepseek", "云乐坊和 DeepSeek"),
 }
 
 sealed class FridgeVisionException(message: String) : Exception(message) {

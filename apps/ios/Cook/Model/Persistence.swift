@@ -3,7 +3,7 @@ import Foundation
 import SwiftData
 
 // CloudKit 同步要求：属性都有默认值、不用唯一约束。所以同一道菜可能有多条记录，读取时按 recipeId 去重。
-// 删除只打 deletedAt 标记（软删除），这样以后会员走 CloudBase 同步时也能把删除同步过去。
+// 删除只打 deletedAt 标记（软删除），这样以后会员走 云乐坊同步时也能把删除同步过去。
 
 /// 收藏的菜谱
 @Model

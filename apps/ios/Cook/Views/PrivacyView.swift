@@ -51,7 +51,7 @@ struct SignalConsentView: View {
                         .accessibilityAddTraits(.isHeader)
                     Text("分享后续选过的食材组合、厨具、推荐方式、没有结果的情况，以及从推荐列表点开的菜谱和位置，用来补菜和调整排序。")
                     Text("同时发送 App 版本和每次启动随机生成的临时标识，用于限制请求次数。不发送输入原文、账号、广告标识符或设备硬件标识符。")
-                    Text("数据发送至腾讯云 CloudBase。不分享也能使用全部功能，之后可在「我的 → 隐私」随时更改。")
+                    Text("数据发送至云乐坊服务。不分享也能使用全部功能，之后可在「我的 → 隐私」随时更改。")
                     NavigationLink("隐私政策") { PrivacyPolicyView() }
                 }
                 Section {

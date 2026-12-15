@@ -106,7 +106,7 @@ struct AppFeedbackView: View {
                 if feedback.isTest {
                     Text("测试内容只进入独立测试集合，不会转发支持中心。")
                 } else if feedback.isConfigured {
-                    Text("提交会通过腾讯云 CloudBase 将填写的内容、联系方式及 App 平台和版本交给云乐坊支持中心，用于处理和回复。本次启动的随机标识经服务端散列后用于防止重复和限制请求次数。")
+                    Text("提交会通过云乐坊服务 将填写的内容、联系方式及 App 平台和版本交给云乐坊支持中心，用于处理和回复。本次启动的随机标识经服务端散列后用于防止重复和限制请求次数。")
                 } else {
                     Text("当前无法在 App 内提交，可前往支持中心。也可以打开邮件草稿发送至 \(FeedbackClient.supportEmail)，需要你在邮件应用中确认发送；邮件不会生成支持中心回执。")
                 }

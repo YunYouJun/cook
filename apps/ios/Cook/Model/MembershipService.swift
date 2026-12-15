@@ -28,7 +28,7 @@ enum MembershipServiceFailure: Error { case unavailable, invalidResponse, notRea
 }
 
 /// Official authenticated `api.yunle.fun` REST API. No browser SDK envelopes, cookies,
-/// client UID authorization or CloudBase gateway endpoints.
+/// client UID authorization or legacy gateway endpoints.
 @MainActor final class MembershipService: MembershipServicing {
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
     let environment: MembershipStoreEnvironment

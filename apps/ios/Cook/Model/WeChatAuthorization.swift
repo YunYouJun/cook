@@ -27,7 +27,7 @@ protocol WeChatAuthorizing {
     func handle(_ activity: NSUserActivity) -> Bool
 }
 
-/// WeChat sends results through OpenSDK. A URL alone never supplies a code to CloudBase.
+/// WeChat sends results through OpenSDK. A URL alone never supplies a code to a remote service.
 @MainActor
 final class WeChatAuthorization: WeChatAuthorizing {
     struct Driver {

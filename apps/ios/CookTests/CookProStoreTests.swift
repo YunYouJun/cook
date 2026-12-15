@@ -388,7 +388,7 @@ final class CookProStoreTests: XCTestCase {
                 data = try JSONSerialization.data(withJSONObject: [
                     "ok": true,
                     "schemaVersion": 1,
-                    "provider": "cloudbase",
+                    "provider": "deepseek",
                     "member": true,
                 ])
             } else {
@@ -407,10 +407,10 @@ final class CookProStoreTests: XCTestCase {
         }
         let preparedPhoto = try await FridgeVisionPhoto.prepare(jpegData)
         let visionProvider = try await visionService.memberProvider(authorization: .appleJWS(validSampleJWS))
-        XCTAssertEqual(visionProvider, .cloudBase)
+        XCTAssertEqual(visionProvider, .deepSeek)
         let recognized = try await visionService.recognize(
             preparedPhoto,
-            provider: .cloudBase,
+            provider: .deepSeek,
             authorization: .appleJWS(validSampleJWS)
         )
         XCTAssertEqual(recognized, ["番茄", "鸡蛋"])

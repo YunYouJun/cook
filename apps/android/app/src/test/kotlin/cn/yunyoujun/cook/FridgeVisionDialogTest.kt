@@ -93,7 +93,7 @@ class FridgeVisionDialogTest {
             }
             awaitText("同意并识别")
             awaitContentDescription("将上传的照片")
-            val recipient = "确认后，处理后的照片将发送给云乐坊（腾讯云 CloudBase）和 DeepSeek。"
+            val recipient = "确认后，处理后的照片将发送给云乐坊和 DeepSeek。"
             val canScroll = SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy)
             compose.onNodeWithContentDescription("将上传的照片").assert(hasAnyAncestor(canScroll))
             compose.onNodeWithText(recipient).assert(!hasAnyAncestor(canScroll)).assertIsDisplayed()
@@ -112,12 +112,12 @@ class FridgeVisionDialogTest {
         var saved: List<String>? = null
         try {
             showDialog(sessions, transport, onSave = { saved = it })
-            awaitText("确认后，处理后的照片将发送给云乐坊（腾讯云 CloudBase）和 DeepSeek。")
+            awaitText("确认后，处理后的照片将发送给云乐坊和 DeepSeek。")
             assertEquals(1, transport.refreshes.get())
             assertEquals(0, transport.uploads.get())
 
             compose.onNodeWithText("同意并识别").performClick()
-            awaitText("确认后，处理后的照片将发送给云乐坊（腾讯云 CloudBase）和阿里云百炼。")
+            awaitText("确认后，处理后的照片将发送给云乐坊和阿里云百炼。")
             assertEquals(1, transport.uploads.get())
             assertEquals(null, saved)
 
@@ -140,7 +140,7 @@ class FridgeVisionDialogTest {
         val sessions = sessions(database, transport, expiresAt = Long.MAX_VALUE)
         try {
             showDialog(sessions, transport)
-            awaitText("确认后，处理后的照片将发送给云乐坊（腾讯云 CloudBase）和 DeepSeek。")
+            awaitText("确认后，处理后的照片将发送给云乐坊和 DeepSeek。")
             val consent = compose.onNodeWithText("同意并识别")
             val previousClick = requireNotNull(consent.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
             val review = compose.runOnIdle {
@@ -161,7 +161,7 @@ class FridgeVisionDialogTest {
             assertEquals(0, transport.uploads.get())
 
             compose.mainClock.autoAdvance = true
-            awaitText("确认后，处理后的照片将发送给云乐坊（腾讯云 CloudBase）和阿里云百炼。")
+            awaitText("确认后，处理后的照片将发送给云乐坊和阿里云百炼。")
             consent.performClick()
             awaitText("核对识别结果")
             assertEquals(1, transport.uploads.get())
@@ -190,7 +190,7 @@ class FridgeVisionDialogTest {
                 transport.providerOverride = FridgeVisionProvider.QWEN.wireName
                 requireNotNull(intake.draft?.batchReview).refreshAccess()
             }
-            val recipient = "确认后，处理后的照片将发送给云乐坊（腾讯云 CloudBase）和阿里云百炼。"
+            val recipient = "确认后，处理后的照片将发送给云乐坊和阿里云百炼。"
             awaitText(recipient)
             compose.runOnIdle {
                 requireNotNull(firstResponse.getAndSet(null)).resume(HttpResponsePayload(503, ""))
@@ -317,7 +317,7 @@ class FridgeVisionDialogTest {
         val sessions = sessions(database, transport, expiresAt = Long.MAX_VALUE)
         try {
             showDialog(sessions, transport)
-            awaitText("确认后，处理后的照片将发送给云乐坊（腾讯云 CloudBase）和 DeepSeek。")
+            awaitText("确认后，处理后的照片将发送给云乐坊和 DeepSeek。")
             assertEquals(2, transport.providerChecks.get())
             assertEquals(1, transport.refreshes.get())
             assertEquals(0, transport.uploads.get())
@@ -334,11 +334,11 @@ class FridgeVisionDialogTest {
         var saved: List<String>? = null
         try {
             showDialog(sessions, transport, onSave = { saved = it })
-            awaitText("确认后，处理后的照片将发送给云乐坊（腾讯云 CloudBase）和 DeepSeek。")
+            awaitText("确认后，处理后的照片将发送给云乐坊和 DeepSeek。")
             assertEquals(0, transport.refreshes.get())
 
             compose.onNodeWithText("同意并识别").performClick()
-            awaitText("确认后，处理后的照片将发送给云乐坊（腾讯云 CloudBase）和阿里云百炼。")
+            awaitText("确认后，处理后的照片将发送给云乐坊和阿里云百炼。")
             awaitContentDescription("将上传的照片")
             compose.onNodeWithContentDescription("将上传的照片").assertIsDisplayed()
             assertEquals(2, transport.providerChecks.get())

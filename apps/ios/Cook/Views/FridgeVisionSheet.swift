@@ -298,7 +298,7 @@ struct FridgeVisionSheet: View {
                 let environment = ProcessInfo.processInfo.environment
                 if environment["COOK_UI_TEST_FRIDGE_VISION_ACCESS_PENDING"] == "1" { return }
                 if environment["COOK_UI_TEST_FRIDGE_VISION_NONMEMBER"] == "1" { active = nil }
-                else { active = notice == nil ? .cloudBase : .deepSeek }
+                else { active = notice == nil ? .qwen : .deepSeek }
             } else {
                 guard accounts.dataAccountID != nil else {
                     photo = nil
@@ -374,7 +374,7 @@ struct FridgeVisionSheet: View {
                 switch ProcessInfo.processInfo.environment["COOK_UI_TEST_FRIDGE_VISION_RESULT"] {
                 case "timeout": throw FridgeVisionError.timedOut
                 case "empty": names = []
-                case "rejected" where upload.provider == .cloudBase: throw FridgeVisionError.loginRequired
+                case "rejected" where upload.provider == .qwen: throw FridgeVisionError.loginRequired
                 default: names = ["西红柿", "鸡蛋", "牛奶"]
                 }
             } else {
