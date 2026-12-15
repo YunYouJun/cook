@@ -72,7 +72,7 @@ struct AccountSyncSettingsSection: View {
         } message: {
             switch $0 {
             case .enable:
-                Text("收藏和浏览历史将通过云乐坊服务 与当前云乐坊账号同步。原来的本机与 iCloud 记录保留，需要时可以主动复制。")
+                Text("收藏和浏览历史将通过云乐坊服务与当前云乐坊账号同步。原来的本机与 iCloud 记录保留，需要时可以主动复制。")
             case .copy:
                 Text("本机与 iCloud 中现有的收藏和浏览历史会加入当前账号，并上传到云端；原记录保留。")
             }

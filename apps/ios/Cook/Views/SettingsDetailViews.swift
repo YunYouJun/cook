@@ -46,7 +46,7 @@ struct PrivacySettingsView: View {
                     Toggle("帮助改进推荐", isOn: Binding(get: { feedback.signalsEnabled }, set: { feedback.setSignalConsent($0) }))
                         .accessibilityIdentifier("privacy.shareSignals")
                 } footer: {
-                    Text("默认关闭。开启表示同意向云乐坊服务 分享后续的食材组合、厨具、推荐方式和菜谱点击情况，以及 App 版本和每次启动的随机标识，用来补菜、调整排序和限制请求次数。不含输入原文、账号或设备硬件标识符。关闭不影响使用。详见隐私政策。")
+                    Text("默认关闭。开启表示同意向云乐坊服务分享后续的食材组合、厨具、推荐方式和菜谱点击情况，以及 App 版本和每次启动的随机标识，用来补菜、调整排序和限制请求次数。不含输入原文、账号或设备硬件标识符。关闭不影响使用。详见隐私政策。")
                 }
             }
         }
