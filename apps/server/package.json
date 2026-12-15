@@ -12,7 +12,9 @@
     "start": "node dist/entry-node.js"
   },
   "dependencies": {
+    "@apple/app-store-server-library": "^3.1.0",
     "@hono/node-server": "^2.1.11",
+    "@yunlefun/support-client": "0.4.1",
     "hono": "^4.13.23",
     "pg": "^8.23.1"
   },

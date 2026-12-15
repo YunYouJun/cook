@@ -273,9 +273,15 @@ importers:
 
   apps/server:
     dependencies:
+      '@apple/app-store-server-library':
+        specifier: ^3.1.0
+        version: 3.1.0
       '@hono/node-server':
         specifier: ^2.1.11
         version: 2.1.11(hono@4.13.23)
+      '@yunlefun/support-client':
+        specifier: 0.4.1
+        version: 0.4.1
       hono:
         specifier: ^4.13.23
         version: 4.13.23
@@ -3795,6 +3801,10 @@ packages:
 
   '@yunlefun/icons@0.3.1':
     resolution: {integrity: sha512-X+Ut79gegUVAK8T48AYxkK6lkOgHuFPbxUTr+CXDZRTqEFEofZuf4fFlDKR0PX67GoYyV2d5HOZbtLONQjzRAw==}
+
+  '@yunlefun/support-client@0.4.1':
+    resolution: {integrity: sha512-ayPO56FcpaR4nupXWt9kmSyARbCIqvolh6ZApchXp6zXtnraYrEPsgojgGcTNccbzGYHKoibS+/0XWQ/W9Y7oQ==}
+    engines: {node: '>=18.15.0'}
 
   '@yunlefun/ui@0.0.7':
     resolution: {integrity: sha512-YWV04EDTA5LS0Tr4ervVBEEgotCZC7n71hiG84zRToc/HL8o35ie2VeR13mP1qjJnqFvgA8QWN8m5/y5Ax1ZEw==}
@@ -11876,6 +11886,8 @@ snapshots:
   '@yunlefun/icons@0.3.1':
     dependencies:
       '@iconify/types': 2.0.0
+
+  '@yunlefun/support-client@0.4.1': {}
 
   '@yunlefun/ui@0.0.7(sass@1.108.2)':
     optionalDependencies:
