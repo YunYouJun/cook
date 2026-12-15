@@ -132,7 +132,7 @@ final class FridgeVisionUITests: XCTestCase {
     private func openPreview(result: String = "success") -> XCUIApplication {
         let app = openVision(result: result)
         XCTAssertTrue(app.buttons["fridge.vision.upload"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["fridge.vision.recipient"].label.contains("托管的 DeepSeek"))
+        XCTAssertTrue(app.staticTexts["fridge.vision.recipient"].label.contains("发送给阿里云百炼"))
         return app
     }
 

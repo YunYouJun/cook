@@ -6,14 +6,19 @@ import Foundation
 actor UserDataSyncFixture {
     private var document = UserDataDocument()
     func respond(_ request: URLRequest) throws -> (Data, URLResponse) {
-        let fields = try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
-        if let raw = fields?["document"] {
+        guard let url = request.url else { throw URLError(.badURL) }
+        var result: [String: Any] = ["ok": true, "protocolVersion": 2]
+        if request.httpMethod == "POST", url == UserDataSyncService.syncEndpoint {
+            guard let body = request.httpBody,
+                  let fields = try JSONSerialization.jsonObject(with: body) as? [String: Any],
+                  let raw = fields["document"] else { throw URLError(.cannotParseResponse) }
             document = document.merging(try UserDataDocument.decode(JSONSerialization.data(withJSONObject: raw)))
+            result["document"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(document))
+        } else if request.httpMethod != "GET" || url != UserDataSyncService.capabilitiesEndpoint || request.httpBody != nil {
+            throw URLError(.unsupportedURL)
         }
-        let result: [String: Any] = ["ok": true, "protocolVersion": 2,
-                                     "document": try JSONSerialization.jsonObject(with: JSONEncoder().encode(document))]
         return (try JSONSerialization.data(withJSONObject: result),
-                HTTPURLResponse(url: UserDataSyncService.endpoint, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+                HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
 }
 #endif
