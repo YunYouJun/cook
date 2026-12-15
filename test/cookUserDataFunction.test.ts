@@ -16,7 +16,7 @@ interface FunctionModule {
 }
 
 const require = createRequire(import.meta.url)
-const fn = require('../cloudfunctions/cook-user-data/index.js') as FunctionModule
+const fn = require('./fixtures/retired-cook-user-data.cjs') as FunctionModule
 
 function createApp(userInfo: Record<string, unknown> | (() => never), expiry = Date.now() + 86_400_000, access: { expiresAt: number }[] = []) {
   const docs = new Map<string, Record<string, unknown>>()

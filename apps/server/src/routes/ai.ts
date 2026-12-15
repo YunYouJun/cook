@@ -2,7 +2,6 @@ import type { Context, Hono } from 'hono'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import type { AuthDependencies } from '../auth/verify.js'
 import type { CookServerStore, QuotaTable } from '../storage/types.js'
-import { createRequire } from 'node:module'
 import process from 'node:process'
 import {
   LoginRequiredError,
@@ -31,7 +30,7 @@ interface IntentModule {
   createHandler: (deps: Record<string, unknown>) => LambdaHandler
   _internal: {
     IntentServiceError: new (code: string, diagnostic?: string) => Error
-    createAdapters: (opts: { config: Record<string, unknown>, contract: unknown, fetchImpl?: typeof fetch, getModel?: () => unknown }) => {
+    createAdapters: (opts: { config: Record<string, unknown>, contract: unknown, fetchImpl?: typeof fetch }) => {
       complete: (...args: unknown[]) => Promise<unknown>
     }
     readConfig: (env?: Record<string, string | undefined>) => Record<string, unknown>
@@ -42,7 +41,7 @@ interface GuidanceModule {
   createHandler: (deps: Record<string, unknown>) => LambdaHandler
   _internal: {
     GuidanceServiceError: new (code: string, diagnostic?: string) => Error
-    createAdapters: (opts: { config: Record<string, unknown>, fetchImpl?: typeof fetch, getModel?: () => unknown }) => {
+    createAdapters: (opts: { config: Record<string, unknown>, fetchImpl?: typeof fetch }) => {
       complete: (...args: unknown[]) => Promise<unknown>
     }
     readConfig: (env?: Record<string, string | undefined>) => Record<string, unknown>
@@ -52,7 +51,7 @@ interface GuidanceModule {
 interface VisionModule {
   createHandler: (deps: Record<string, unknown>) => LambdaHandler
   _internal: {
-    createAdapters: (config: Record<string, unknown>, fetchImpl?: typeof fetch, getModel?: () => unknown) => {
+    createAdapters: (config: Record<string, unknown>, fetchImpl?: typeof fetch) => {
       recognize: (...args: unknown[]) => Promise<unknown>
     }
     readConfig: (env?: Record<string, string | undefined>) => Record<string, unknown>
@@ -130,30 +129,6 @@ function tryRequireOptional<T>(relativePath: string): T | null {
   }
 }
 
-const requireFromModule = createRequire(import.meta.url)
-const CLOUDBASE_ENV_ID = 'yunlefun-8g7ybcxc7345c490'
-const MODEL_TIMEOUT_MS = 20_000
-
-function createLazyCloudBaseModel(env: Record<string, string | undefined>) {
-  let cachedModel: unknown
-  return () => {
-    if (!cachedModel) {
-      const cloudbase = requireFromModule('@cloudbase/node-sdk') as {
-        init: (opts: Record<string, unknown>) => { ai: () => { createModel: (name: string) => unknown } }
-      }
-      const secretId = (env.YUNLEFUN_AI_CLOUDBASE_SECRET_ID || env.TENCENTCLOUD_SECRETID || '').trim()
-      const secretKey = (env.YUNLEFUN_AI_CLOUDBASE_SECRET_KEY || env.TENCENTCLOUD_SECRETKEY || '').trim()
-      const modelApp = cloudbase.init({
-        env: (env.YUNLEFUN_AI_CLOUDBASE_ENV_ID || CLOUDBASE_ENV_ID).trim(),
-        timeout: MODEL_TIMEOUT_MS,
-        ...(secretId && secretKey ? { secretId, secretKey } : {}),
-      })
-      cachedModel = modelApp.ai().createModel('cloudbase')
-    }
-    return cachedModel
-  }
-}
-
 function createAuthBridge(
   ErrorClass: new (code: string, diagnostic?: string) => Error,
   authDeps: AuthDependencies,
@@ -170,9 +145,9 @@ function createAuthBridge(
         throw new ErrorClass('SERVICE_UNAVAILABLE', error instanceof Error ? error.message : 'identity_error')
       }
     },
-    async readMembership(token: string, authProvider?: 'oidc' | 'cloudbase') {
+    async readMembership(token: string) {
       try {
-        return await verifyAccountMembership(token, now(), authDeps, authProvider ?? 'oidc')
+        return await verifyAccountMembership(token, now(), authDeps)
       }
       catch (error) {
         if (error instanceof LoginRequiredError)
@@ -236,14 +211,11 @@ export function registerAiRoutes(app: Hono, options: AiRoutesOptions): void {
     }
   }
 
-  const getCloudBaseModel = createLazyCloudBaseModel(env)
-
   const intentConfig = options.intentConfig ?? Object.freeze(intentModule._internal.readConfig(env))
   const intentAdapters = intentModule._internal.createAdapters({
     config: intentConfig,
     contract: intentContract,
     fetchImpl,
-    getModel: getCloudBaseModel,
   })
   const intentHandler: LambdaHandler = options.intentHandler ?? intentModule.createHandler({
     ...createAuthBridge(intentModule._internal.IntentServiceError, authDeps, now),
@@ -264,7 +236,6 @@ export function registerAiRoutes(app: Hono, options: AiRoutesOptions): void {
   const guidanceAdapters = guidanceModule._internal.createAdapters({
     config: guidanceConfig,
     fetchImpl,
-    getModel: getCloudBaseModel,
   })
   const guidanceHandler: LambdaHandler = options.guidanceHandler ?? guidanceModule.createHandler({
     ...createAuthBridge(guidanceModule._internal.GuidanceServiceError, authDeps, now),
@@ -282,7 +253,7 @@ export function registerAiRoutes(app: Hono, options: AiRoutesOptions): void {
   })
 
   const visionConfig = options.visionConfig ?? Object.freeze(visionModule._internal.readConfig(env))
-  const visionAdapters = visionModule._internal.createAdapters(visionConfig, fetchImpl, getCloudBaseModel)
+  const visionAdapters = visionModule._internal.createAdapters(visionConfig, fetchImpl)
   const visionAuth = createAuthBridge(VisionError, authDeps, now)
   const visionHandler: LambdaHandler = options.visionHandler ?? visionModule.createHandler({
     config: visionConfig,

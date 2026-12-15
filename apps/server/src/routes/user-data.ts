@@ -138,7 +138,7 @@ export function registerUserDataRoutes(app: Hono, options: UserDataRoutesOptions
     }
     if (await checkDeletion(verified.uid))
       throw new LoginRequiredError()
-    const membership = await verifyAccountMembership(token, now(), authDeps, verified.authProvider)
+    const membership = await verifyAccountMembership(token, now(), authDeps)
     if (!membership.isActive)
       return c.json({ ok: false, code: 'MEMBERSHIP_REQUIRED' }, statusForCode('MEMBERSHIP_REQUIRED', restMode))
     return { uid: verified.uid }

@@ -15,7 +15,7 @@ interface FunctionModule {
 }
 
 const require = createRequire(import.meta.url)
-const fn = require('../cloudfunctions/cook-feedback/index.js') as FunctionModule
+const fn = require('./fixtures/retired-cook-feedback.cjs') as FunctionModule
 const bridge = require('../cloudfunctions/cook-feedback/support.js') as { setClientLoaderForTest: (loader: () => Promise<unknown>) => void }
 
 const receipt = { id: 'fb_test-receipt', productId: 'cook', status: 'received', createdAt: '2026-10-23T00:00:00.000Z' }
@@ -110,7 +110,7 @@ describe('cook-feedback function', () => {
   })
 
   it('isolates all test writes and never forwards test app feedback to Support', async () => {
-    const modulePath = require.resolve('../cloudfunctions/cook-feedback/index.js')
+    const modulePath = require.resolve('./fixtures/retired-cook-feedback.cjs')
     const cached = require.cache[modulePath]
     process.env.COOK_FEEDBACK_ENVIRONMENT = 'test'
     delete require.cache[modulePath]

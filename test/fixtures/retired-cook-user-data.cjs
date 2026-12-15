@@ -1,3 +1,4 @@
+// Offline contract fixture. Only tests supply the in-memory store.
 /**
  * Cook favorites / history sync (YunYouJun/cook#98).
  *
@@ -10,8 +11,8 @@
 const { Buffer } = require('node:buffer')
 const { createHash } = require('node:crypto')
 const process = require('node:process')
-const { membershipAccessExpiry } = require('./membership-access')
-const { normalizeUserData, mergeUserData } = require('./user-data.cjs')
+const { membershipAccessExpiry } = require('../../cloudfunctions/cook-user-data/membership-access')
+const { normalizeUserData, mergeUserData } = require('../../cloudfunctions/cook-user-data/user-data.cjs')
 
 const COLLECTION = 'cook_user_data'
 const IDENTITY_URL = 'https://auth.yunle.fun/api/auth/oauth2/userinfo'
@@ -62,11 +63,8 @@ async function activeMembership(uid, now) {
 let app
 
 function getApp() {
-  if (!app) {
-    // Loaded lazily so tests can inject a fake app without the SDK installed.
-    const tcb = require('@cloudbase/node-sdk')
-    app = tcb.init({ env: tcb.SYMBOL_CURRENT_ENV })
-  }
+  if (!app)
+    throw new Error('Use the PostgreSQL REST service')
   return app
 }
 

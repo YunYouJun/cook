@@ -1,3 +1,4 @@
+// Offline contract fixture. Only tests supply the in-memory store.
 /**
  * Cook recipe feedback and search signals (YunYouJun/cook#100 follow-up).
  *
@@ -22,7 +23,7 @@
 const { Buffer } = require('node:buffer')
 const crypto = require('node:crypto')
 const process = require('node:process')
-const { submitAppFeedback } = require('./support')
+const { submitAppFeedback } = require('../../cloudfunctions/cook-feedback/support')
 
 // A deployment setting, never a caller-selected collection or environment.
 const ENVIRONMENT = process.env.COOK_FEEDBACK_ENVIRONMENT || 'production'
@@ -55,11 +56,8 @@ const ANON_UIDS = new Set(['', 'anon'])
 let app
 
 function getApp() {
-  if (!app) {
-    // Loaded lazily so tests can inject a fake app without the SDK installed.
-    const tcb = require('@cloudbase/node-sdk')
-    app = tcb.init({ env: tcb.SYMBOL_CURRENT_ENV })
-  }
+  if (!app)
+    throw new Error('Use the PostgreSQL REST service')
   return app
 }
 

@@ -234,7 +234,7 @@ describe('createUserDataSyncScheduler', () => {
 describe('cook_user_data permission', () => {
   it('keeps the collection admin-only so only the cloud function can access it', async () => {
     const { createRequire } = await import('node:module')
-    const fn = createRequire(import.meta.url)('../cloudfunctions/cook-user-data/index.js') as { _internal: { COLLECTION: string } }
+    const fn = createRequire(import.meta.url)('./fixtures/retired-cook-user-data.cjs') as { _internal: { COLLECTION: string } }
     const { default: rule } = await import('../scripts/cloudbase-rules/cook_user_data.json')
     expect(rule.resourceId).toBe(fn._internal.COLLECTION)
     expect(rule.permission).toBe('ADMINONLY')

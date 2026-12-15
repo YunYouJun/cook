@@ -84,7 +84,6 @@ test('standalone Support and artifact edits require live artifact checks without
   repository(({ cwd, write, commit, base }) => {
     for (const path of [
       'scripts/cook-support-sync.mjs',
-      'scripts/prepare-support-feedback.mjs',
       'scripts/support-artifact-worker.mjs',
       'scripts/test-support-artifact-runtime.mjs',
       'scripts/lib/cook-support-runner.mjs',

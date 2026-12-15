@@ -560,3 +560,17 @@ describe('cook-server canonical routes & implementation', () => {
     }
   })
 })
+
+it.each([400, 401, 403])('never forwards a rejected OIDC token to another provider (%i)', async (status) => {
+  const fetchImpl = vi.fn(async () => new Response(null, { status }))
+  const app = createCookServerApp({
+    env: { COOK_ALLOW_LEGACY_CLOUDBASE_AUTH: 'true' },
+    authDeps: { fetchImpl },
+  })
+  const response = await app.request('/v1/cook/user-data/capabilities', {
+    headers: { Authorization: 'Bearer rejected-oidc-token' },
+  })
+  expect(response.status).toBe(401)
+  expect(fetchImpl).toHaveBeenCalledTimes(1)
+  expect(fetchImpl).toHaveBeenCalledWith('https://auth.yunle.fun/api/auth/oauth2/userinfo', expect.anything())
+})

@@ -68,7 +68,6 @@ function isWebOnly(path) {
 const supportOnlyFiles = new Set([
   '.github/workflows/support-sync.yml',
   'scripts/cook-support-sync.mjs',
-  'scripts/prepare-support-feedback.mjs',
   'scripts/support-artifact-worker.mjs',
   'scripts/test-support-artifact-runtime.mjs',
   'scripts/lib/cook-support-runner.mjs',

@@ -3,9 +3,6 @@ import { createHash } from 'node:crypto'
 
 export const IDENTITY_URL = 'https://auth.yunle.fun/api/auth/oauth2/userinfo'
 export const ACCOUNT_URL = 'https://api.yunle.fun/v1/account/me'
-export const LEGACY_CLOUDBASE_ENV_ID = 'yunlefun-8g7ybcxc7345c490'
-export const LEGACY_CLOUDBASE_IDENTITY_URL = `https://${LEGACY_CLOUDBASE_ENV_ID}.api.tcloudbasegateway.com/auth/v1/user/me`
-export const LEGACY_CLOUDBASE_ACCOUNT_URL = `https://${LEGACY_CLOUDBASE_ENV_ID}.api.tcloudbasegateway.com/v1/functions/account-api`
 const AUTH_TIMEOUT_MS = 5000
 const ANON_UIDS = new Set(['', 'anon', 'anonymous', 'service_account'])
 
@@ -23,20 +20,15 @@ export class UpstreamUnavailableError extends Error {
   }
 }
 
-export type AuthProviderKind = 'oidc' | 'cloudbase'
-
 export interface VerifiedIdentity {
   uid: string
-  authProvider: AuthProviderKind
+  authProvider: 'oidc'
 }
 
 export interface AuthDependencies {
   fetchImpl?: typeof fetch
   identityUrl?: string
   accountUrl?: string
-  legacyIdentityUrl?: string
-  legacyAccountUrl?: string
-  allowLegacyCloudBaseAuth?: boolean
 }
 
 export interface VerifiedAccountMembership {
@@ -150,27 +142,6 @@ export async function verifyUserIdentity(
   }
 
   if (http.status === 400 || http.status === 401 || http.status === 403) {
-    if (deps.allowLegacyCloudBaseAuth === true) {
-      const legacyUrl = deps.legacyIdentityUrl ?? LEGACY_CLOUDBASE_IDENTITY_URL
-      let legacy: Response
-      try {
-        legacy = await fixedAuthFetch(legacyUrl, token, fetchImpl)
-      }
-      catch (error) {
-        if (error instanceof LoginRequiredError)
-          throw error
-        throw new UpstreamUnavailableError('legacy_identity_fetch_failed')
-      }
-      if (legacy.status === 400 || legacy.status === 401 || legacy.status === 403)
-        throw new LoginRequiredError()
-      if (!legacy.ok)
-        throw new UpstreamUnavailableError(`legacy_identity_status_${legacy.status}`)
-      const legacyProfile = await boundedJson(legacy, 262_144)
-      const legacyUid = verifiedOidcUid(legacyProfile)
-      if (!legacyUid)
-        throw new LoginRequiredError()
-      return { uid: legacyUid, authProvider: 'cloudbase' }
-    }
     throw new LoginRequiredError()
   }
 
@@ -210,22 +181,13 @@ export async function verifyAccountMembership(
   token: string,
   now: number,
   deps: AuthDependencies = {},
-  authProvider: AuthProviderKind = 'oidc',
 ): Promise<VerifiedAccountMembership> {
   if (!token)
     throw new LoginRequiredError()
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch
-  const useLegacy = authProvider === 'cloudbase'
-  const url = useLegacy ? (deps.legacyAccountUrl ?? LEGACY_CLOUDBASE_ACCOUNT_URL) : (deps.accountUrl ?? ACCOUNT_URL)
   let http: Response
   try {
-    http = useLegacy
-      ? await fixedAuthFetch(url, token, fetchImpl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'getAccount' }),
-        })
-      : await fixedAuthFetch(url, token, fetchImpl)
+    http = await fixedAuthFetch(deps.accountUrl ?? ACCOUNT_URL, token, fetchImpl)
   }
   catch (error) {
     if (error instanceof LoginRequiredError)

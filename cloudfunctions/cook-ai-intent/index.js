@@ -1,13 +1,10 @@
 const { Buffer } = require('node:buffer')
 const process = require('node:process')
-const { AppleIAPAuthError, createAppleJWSVerifier, parseAuthorizationHeader } = require('./apple-iap-auth')
-const { QuotaError, cleanupExpiredQuota, createQuotaReservation } = require('./quota')
+const { AppleIAPAuthError, parseAuthorizationHeader } = require('./apple-iap-auth')
+const { QuotaError } = require('./quota')
 
-const ENV_ID = 'yunlefun-8g7ybcxc7345c490'
 const IDENTITY_URL = 'https://auth.yunle.fun/api/auth/oauth2/userinfo'
 const ACCOUNT_URL = 'https://api.yunle.fun/v1/account/me'
-const LEGACY_IDENTITY_URL = `https://${ENV_ID}.api.tcloudbasegateway.com/auth/v1/user/me`
-const LEGACY_ACCOUNT_URL = `https://${ENV_ID}.api.tcloudbasegateway.com/v1/functions/account-api`
 const MODEL_URL = 'https://api.deepseek.com/chat/completions'
 const MODEL_TIMEOUT_MS = 20_000
 const MAX_BODY_BYTES = 8192
@@ -53,23 +50,20 @@ function positiveInteger(value, maximum) {
 /** Incomplete deployment configuration always closes the managed model path. */
 function readConfig(env = process.env) {
   const provider = env.YUNLEFUN_AI_DEFAULT_PROVIDER ?? env.COOK_AI_PROVIDER ?? 'deepseek'
-  const model = provider === 'cloudbase'
-    ? env.YUNLEFUN_AI_DEFAULT_CLOUDBASE_MODEL ?? env.COOK_AI_CLOUDBASE_MODEL ?? 'deepseek-v4.1-flash'
-    : env.YUNLEFUN_AI_DEFAULT_DEEPSEEK_MODEL ?? env.COOK_AI_DEEPSEEK_MODEL ?? 'deepseek-flash'
+  const model = env.YUNLEFUN_AI_DEFAULT_DEEPSEEK_MODEL ?? env.COOK_AI_DEEPSEEK_MODEL ?? 'deepseek-flash'
   const apiKey = env.COOK_AI_DEEPSEEK_API_KEY ?? ''
   const quotaSalt = env.COOK_AI_QUOTA_SALT ?? ''
   const userDailyLimit = positiveInteger(env.COOK_AI_USER_DAILY_LIMIT, 1000)
   const userMinuteLimit = positiveInteger(env.COOK_AI_USER_MINUTE_LIMIT, 60)
   const dailyRequestBudget = positiveInteger(env.COOK_AI_DAILY_REQUEST_BUDGET, 10_000)
   const validApiKey = apiKey.length > 0 && Buffer.byteLength(apiKey) <= 512 && /^[\x21-\x7E]+$/.test(apiKey)
-  const configured = ['deepseek', 'cloudbase'].includes(provider)
+  const configured = provider === 'deepseek'
     && typeof model === 'string' && /^deepseek-[a-z0-9][a-z0-9.-]{0,99}$/.test(model) && model.trim() === model
-    && (provider === 'cloudbase' || validApiKey)
+    && validApiKey
     && quotaSalt.length >= 32 && quotaSalt.length <= 512
     && userDailyLimit !== null && userMinuteLimit !== null && dailyRequestBudget !== null
   return {
     enabled: env.COOK_AI_ENABLED === 'true' && configured,
-    allowLegacyCloudBaseAuth: env.COOK_ALLOW_LEGACY_CLOUDBASE_AUTH !== 'false',
     provider,
     model,
     apiKey,
@@ -235,7 +229,7 @@ function parseModelResponse(body) {
 }
 
 /** Fixed targets keep user tokens on account APIs and model credentials in the selected provider. */
-function createAdapters({ fetchImpl = globalThis.fetch, getModel = getCloudBaseModel, config, contract }) {
+function createAdapters({ fetchImpl = globalThis.fetch, config, contract }) {
   async function fixedFetch(url, options, timeoutMs, failureCode) {
     try {
       const http = await fetchImpl(url, {
@@ -258,46 +252,21 @@ function createAdapters({ fetchImpl = globalThis.fetch, getModel = getCloudBaseM
     }
   }
 
-  const legacyTokens = new Set()
-  function rememberLegacyToken(token) {
-    if (legacyTokens.size >= 128)
-      legacyTokens.clear()
-    legacyTokens.add(token)
-  }
-
   return {
     async verifyIdentity(token) {
       const http = await fixedFetch(IDENTITY_URL, { method: 'GET', headers: { Authorization: `Bearer ${token}` } }, 5000, 'LOGIN_REQUIRED')
       if (http.status === 400 || http.status === 401 || http.status === 403) {
-        if (config?.allowLegacyCloudBaseAuth !== false) {
-          const legacy = await fixedFetch(LEGACY_IDENTITY_URL, { method: 'GET', headers: { Authorization: `Bearer ${token}` } }, 5000, 'LOGIN_REQUIRED')
-          if (legacy.status === 400 || legacy.status === 401 || legacy.status === 403)
-            throw new IntentServiceError('LOGIN_REQUIRED')
-          if (!legacy.ok)
-            throw new IntentServiceError('SERVICE_UNAVAILABLE')
-          rememberLegacyToken(token)
-          return { ...verifiedIdentity(await boundedJson(legacy, 262_144, 'LOGIN_REQUIRED')), authProvider: 'cloudbase' }
-        }
         throw new IntentServiceError('LOGIN_REQUIRED')
       }
       if (!http.ok)
         throw new IntentServiceError('SERVICE_UNAVAILABLE')
-      legacyTokens.delete(token)
       return { ...verifiedIdentity(await boundedJson(http, 262_144, 'LOGIN_REQUIRED')), authProvider: 'oidc' }
     },
-    async readMembership(token, authProvider) {
-      const useLegacy = authProvider === 'cloudbase' || (!authProvider && legacyTokens.has(token))
-      legacyTokens.delete(token)
-      const http = useLegacy
-        ? await fixedFetch(LEGACY_ACCOUNT_URL, {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'getAccount' }),
-          }, 5000, 'ACCOUNT_UNAVAILABLE')
-        : await fixedFetch(ACCOUNT_URL, {
-            method: 'GET',
-            headers: { Authorization: `Bearer ${token}` },
-          }, 5000, 'ACCOUNT_UNAVAILABLE')
+    async readMembership(token) {
+      const http = await fixedFetch(ACCOUNT_URL, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+      }, 5000, 'ACCOUNT_UNAVAILABLE')
       if (http.status === 401)
         throw new IntentServiceError('LOGIN_REQUIRED')
       if (!http.ok)
@@ -319,15 +288,6 @@ function createAdapters({ fetchImpl = globalThis.fetch, getModel = getCloudBaseM
           max_tokens: 2048,
           stream: false,
           messages: [{ role: 'system', content: modelPrompt(selectedContract) }, { role: 'user', content: text }],
-        }
-        if (config.provider === 'cloudbase') {
-          // The SDK can execute registered tools by default; one step permits only a condition draft.
-          const result = await getModel().generateText({ ...request, maxSteps: 1 })
-          if (result?.error)
-            throw result.error
-          if (!Array.isArray(result?.rawResponses) || result.rawResponses.length !== 1)
-            throw new IntentServiceError('INVALID_MODEL_RESPONSE', 'provider_envelope')
-          return parseModelResponse(result.rawResponses[0])
         }
         if (config.provider !== 'deepseek')
           throw new IntentServiceError('SERVICE_UNAVAILABLE')
@@ -426,70 +386,5 @@ function createHandler({ verifyIdentity, readMembership, verifyAppleJWS, reserve
   }
 }
 
-let app
-let cloudBaseModel
-function getCloudBaseModel() {
-  if (!cloudBaseModel) {
-    const cloudbase = require('@cloudbase/node-sdk')
-    // DefaultSimpleModel ignores per-call timeout options in SDK 3.18.3; set the transport timeout here.
-    const modelApp = cloudbase.init({ env: ENV_ID, timeout: MODEL_TIMEOUT_MS })
-    cloudBaseModel = modelApp.ai().createModel('cloudbase')
-  }
-  return cloudBaseModel
-}
-
-function getDatabase() {
-  if (!app) {
-    const cloudbase = require('@cloudbase/node-sdk')
-    app = cloudbase.init({ env: cloudbase.SYMBOL_CURRENT_ENV })
-  }
-  return app.database()
-}
-
-function loadContract() {
-  try {
-    return require('./contract.json')
-  }
-  catch { return null }
-}
-
-function loadCompatibleContracts() {
-  try {
-    return require('./compatible-contracts.json')
-  }
-  catch { return null }
-}
-
-let defaultAppleVerifier
-function getDefaultAppleVerifier() {
-  if (!defaultAppleVerifier)
-    defaultAppleVerifier = createAppleJWSVerifier()
-  return defaultAppleVerifier
-}
-
-// Each deployed instance keeps one environment snapshot; switching requires a config deployment.
-const deploymentConfig = Object.freeze(readConfig())
-
-async function main(event) {
-  const config = deploymentConfig
-  const contract = loadContract()
-  const adapters = createAdapters({ config, contract })
-  return createHandler({
-    ...adapters,
-    verifyAppleJWS: (jws, options) => getDefaultAppleVerifier()(jws, options),
-    config,
-    contract,
-    compatibleContracts: loadCompatibleContracts(),
-    logFailure: (code, diagnostic) => console.warn('[cook-ai-intent]', code, diagnostic),
-    reserveQuota: async (input) => {
-      const database = getDatabase()
-      await createQuotaReservation(database, config)(input)
-      // Counter cleanup is best effort after successful admission, never a fallback for failed admission.
-      await cleanupExpiredQuota(database, input.now).catch(() => undefined)
-    },
-  })(event)
-}
-
-exports.main = main
 exports.createHandler = createHandler
-exports._internal = { ACCOUNT_URL, ENV_ID, IDENTITY_URL, LEGACY_ACCOUNT_URL, LEGACY_IDENTITY_URL, MODEL_URL, IntentServiceError, createAdapters, readConfig, validContract, validateIntent }
+exports._internal = { ACCOUNT_URL, IDENTITY_URL, MODEL_URL, IntentServiceError, createAdapters, readConfig, validContract, validateIntent }

@@ -1,17 +1,13 @@
 const { Buffer } = require('node:buffer')
 const process = require('node:process')
-const { AppleIAPAuthError, authorizationHeaders, createAppleJWSVerifier, parseAuthorizationHeader } = require('./apple-iap-auth')
-const { VisionError, cleanupExpiredQuota, reserveQuota } = require('./quota')
+const { AppleIAPAuthError, authorizationHeaders, parseAuthorizationHeader } = require('./apple-iap-auth')
+const { VisionError } = require('./quota')
 
-const ENV_ID = 'yunlefun-8g7ybcxc7345c490'
 const IDENTITY_URL = 'https://auth.yunle.fun/api/auth/oauth2/userinfo'
 const ACCOUNT_URL = 'https://api.yunle.fun/v1/account/me'
-const LEGACY_IDENTITY_URL = `https://${ENV_ID}.api.tcloudbasegateway.com/auth/v1/user/me`
-const LEGACY_ACCOUNT_URL = `https://${ENV_ID}.api.tcloudbasegateway.com/v1/functions/account-api`
 const PROVIDERS = Object.freeze({
   qwen: { url: 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions', model: 'qwen-vl-plus', apiKeyVariable: 'COOK_FRIDGE_VISION_API_KEY' },
   deepseek: { url: 'https://api.deepseek.com/chat/completions', model: 'deepseek-flash', apiKeyVariable: 'COOK_FRIDGE_VISION_DEEPSEEK_API_KEY' },
-  cloudbase: { model: 'deepseek-v4.1-flash-1017' },
 })
 const MAX_JPEG_BYTES = 70 * 1024
 const MAX_IMAGE_LENGTH = 4 * Math.ceil(MAX_JPEG_BYTES / 3)
@@ -39,7 +35,7 @@ function readConfig(env = process.env) {
   const enabled = env.COOK_FRIDGE_VISION_ENABLED === 'true' && Boolean(selected)
     && (!selected?.apiKeyVariable || /^[\x21-\x7E]{1,512}$/.test(apiKey))
     && quotaSalt.length >= 32 && quotaSalt.length <= 512 && userDailyLimit > 0 && dailyRequestBudget > 0
-  return { enabled, allowLegacyCloudBaseAuth: env.COOK_ALLOW_LEGACY_CLOUDBASE_AUTH !== 'false', provider, apiKey, quotaSalt, userDailyLimit, dailyRequestBudget }
+  return { enabled, provider, apiKey, quotaSalt, userDailyLimit, dailyRequestBudget }
 }
 
 function parseLimit(text, max) {
@@ -153,7 +149,7 @@ function parseModel(body) {
   return validateNames(decoded.ingredients)
 }
 
-function createAdapters({ apiKey, provider, allowLegacyCloudBaseAuth = true }, fetchImpl = globalThis.fetch, getModel = getCloudBaseModel) {
+function createAdapters({ apiKey, provider }, fetchImpl = globalThis.fetch) {
   async function fixedFetch(url, request, ms) {
     const result = await fetchImpl(url, { ...request, redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(ms) })
     if (result.redirected || (result.url && result.url !== url))
@@ -164,17 +160,6 @@ function createAdapters({ apiKey, provider, allowLegacyCloudBaseAuth = true }, f
     async verifyIdentity(token) {
       const http = await fixedFetch(IDENTITY_URL, { method: 'GET', headers: { Authorization: `Bearer ${token}` } }, 5000)
       if ([400, 401, 403].includes(http.status)) {
-        if (allowLegacyCloudBaseAuth !== false) {
-          const legacy = await fixedFetch(LEGACY_IDENTITY_URL, { method: 'GET', headers: { Authorization: `Bearer ${token}` } }, 5000)
-          if ([400, 401, 403].includes(legacy.status))
-            throw new VisionError('LOGIN_REQUIRED')
-          if (!legacy.ok)
-            throw new VisionError('SERVICE_UNAVAILABLE')
-          return {
-            uid: verifiedUID(await boundedJSON(legacy, 262_144, 'LOGIN_REQUIRED')),
-            authProvider: 'cloudbase',
-          }
-        }
         throw new VisionError('LOGIN_REQUIRED')
       }
       if (!http.ok)
@@ -184,18 +169,11 @@ function createAdapters({ apiKey, provider, allowLegacyCloudBaseAuth = true }, f
         authProvider: 'oidc',
       }
     },
-    async readMembership(token, authProvider = 'oidc') {
-      const useLegacy = authProvider === 'cloudbase'
-      const http = useLegacy
-        ? await fixedFetch(LEGACY_ACCOUNT_URL, {
-            method: 'POST',
-            headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'getAccount' }),
-          }, 5000)
-        : await fixedFetch(ACCOUNT_URL, {
-            method: 'GET',
-            headers: { Authorization: `Bearer ${token}` },
-          }, 5000)
+    async readMembership(token) {
+      const http = await fixedFetch(ACCOUNT_URL, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+      }, 5000)
       if (http.status === 401)
         throw new VisionError('LOGIN_REQUIRED')
       if (!http.ok)
@@ -222,14 +200,6 @@ function createAdapters({ apiKey, provider, allowLegacyCloudBaseAuth = true }, f
           temperature: 0.1,
           ...(provider === 'qwen' ? {} : { thinking: { type: 'disabled' }, response_format: { type: 'json_object' } }),
           messages: [{ role: 'user', content: provider === 'qwen' ? [photoBlock, instructionBlock] : [instructionBlock, photoBlock] }],
-        }
-        if (provider === 'cloudbase') {
-          const result = await getModel().generateText({ ...request, maxSteps: 1 })
-          if (result?.error)
-            throw result.error
-          if (!Array.isArray(result?.rawResponses) || result.rawResponses.length !== 1)
-            throw new VisionError('INVALID_MODEL_RESPONSE')
-          return parseModel(result.rawResponses[0])
         }
         const http = await fixedFetch(url, {
           method: 'POST',
@@ -315,37 +285,5 @@ function createHandler({ config, verifyIdentity, readMembership, verifyAppleJWS,
   }
 }
 
-let defaultAppleVerifier
-function getDefaultAppleVerifier() {
-  if (!defaultAppleVerifier)
-    defaultAppleVerifier = createAppleJWSVerifier()
-  return defaultAppleVerifier
-}
-
-let cloudBaseModel
-function getCloudBaseModel() {
-  if (!cloudBaseModel) {
-    const cloudbase = require('@cloudbase/node-sdk')
-    const modelApp = cloudbase.init({ env: ENV_ID, timeout: MODEL_TIMEOUT_MS })
-    cloudBaseModel = modelApp.ai().createModel('cloudbase')
-  }
-  return cloudBaseModel
-}
-
-const config = Object.freeze(readConfig())
-let database
-exports.main = createHandler({
-  config,
-  ...createAdapters(config),
-  verifyAppleJWS: (jws, options) => getDefaultAppleVerifier()(jws, options),
-  async admit(uid, now) {
-    if (!database) {
-      const cloudbase = require('@cloudbase/node-sdk')
-      database = cloudbase.init({ env: cloudbase.SYMBOL_CURRENT_ENV }).database()
-    }
-    await reserveQuota(database, config, uid, now)
-    await cleanupExpiredQuota(database, now).catch(() => undefined)
-  },
-})
 exports.createHandler = createHandler
-exports._internal = { ACCOUNT_URL, IDENTITY_URL, LEGACY_ACCOUNT_URL, LEGACY_IDENTITY_URL, MAX_JPEG_BYTES, createAdapters, readConfig }
+exports._internal = { ACCOUNT_URL, IDENTITY_URL, MAX_JPEG_BYTES, createAdapters, readConfig }

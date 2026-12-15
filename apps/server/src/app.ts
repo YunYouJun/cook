@@ -50,7 +50,6 @@ export function createCookServerApp(options: CookServerAppOptions = {}): Hono {
   const resolvedAuthDeps: AuthDependencies = {
     identityUrl: (env.COOK_AUTH_USERINFO_URL ?? '').trim() || undefined,
     accountUrl: accountApiBase ? `${accountApiBase}/v1/account/me` : undefined,
-    allowLegacyCloudBaseAuth: env.COOK_ALLOW_LEGACY_CLOUDBASE_AUTH !== 'false',
     ...options.authDeps,
   }
   const internalAccountClient = createInternalAccountClient({

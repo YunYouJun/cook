@@ -1,9 +1,6 @@
 {
   "name": "cook-feedback",
+  "type": "commonjs",
   "version": "0.0.0",
-  "private": true,
-  "main": "index.js",
-  "dependencies": {
-    "@cloudbase/node-sdk": "^4.2.1"
-  }
+  "private": true
 }
