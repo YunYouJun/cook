@@ -8,6 +8,24 @@
 	<array/>
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array>
+		<dict>
+		  <key>NSPrivacyCollectedDataType</key><string>NSPrivacyCollectedDataTypeCrashData</string>
+		  <key>NSPrivacyCollectedDataTypeLinked</key><false/>
+		  <key>NSPrivacyCollectedDataTypeTracking</key><false/>
+		  <key>NSPrivacyCollectedDataTypePurposes</key><array><string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string></array>
+		</dict>
+		<dict>
+		  <key>NSPrivacyCollectedDataType</key><string>NSPrivacyCollectedDataTypePerformanceData</string>
+		  <key>NSPrivacyCollectedDataTypeLinked</key><false/>
+		  <key>NSPrivacyCollectedDataTypeTracking</key><false/>
+		  <key>NSPrivacyCollectedDataTypePurposes</key><array><string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string></array>
+		</dict>
+		<dict>
+		  <key>NSPrivacyCollectedDataType</key><string>NSPrivacyCollectedDataTypeOtherDiagnosticData</string>
+		  <key>NSPrivacyCollectedDataTypeLinked</key><false/>
+		  <key>NSPrivacyCollectedDataTypeTracking</key><false/>
+		  <key>NSPrivacyCollectedDataTypePurposes</key><array><string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string></array>
+		</dict>
 		<!-- 云乐坊账号编号，以及每次启动随机标识哈希形成的反馈访客编号；均用于 App 功能，不是硬件或广告标识 -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>

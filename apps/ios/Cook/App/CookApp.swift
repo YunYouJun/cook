@@ -1,3 +1,4 @@
+import YunleFeedback
 import CookCore
 import os
 import SwiftData
@@ -33,6 +34,7 @@ struct CookApp: App {
     private let notificationDelegate: NotificationDelegate
 
     init() {
+        if FeedbackClient.releaseBuild { AutomaticIncidents.shared.start(.cook) }
         #if DEBUG
             let uiTesting = ProcessInfo.processInfo.arguments.contains("-ui-testing")
             let unitTesting = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil

@@ -1,14 +1,33 @@
+import YunleFeedback
 import SwiftUI
 import YunleSupportUI
 
 struct HelpSettingsView: View {
+    @State private var openedAt = Date()
     @State private var showingSupport = false
     var body: some View {
         List {
             Section {
+                if FeedbackClient.releaseBuild {
+                    NavigationLink {
+                        YunleFeedbackView(YunleSupport.configure(product: "cook", appName: "云食册")!) {
+                            FeedbackDiagnostics(
+                                version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "",
+                                build: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "",
+                                events: [.init(code: "help.opened", time: Int64(openedAt.timeIntervalSince1970 * 1000))],
+                                allowed: ["help.opened"]
+                            )
+                        }
+                    } label: {
+                        SupportMenuLabel("应用故障", icon: .system("exclamationmark.bubble"),
+                                         detail: .subtitle("报告闪退、卡顿或其他使用问题"))
+                    }
+                    .supportMenuRow()
+                    .accessibilityIdentifier("help.appIssue")
+                }
                 NavigationLink { AppFeedbackView() } label: {
                     SupportMenuLabel("意见反馈", icon: .system("bubble.left.and.bubble.right"),
-                                     detail: .subtitle("反馈使用问题与功能建议"))
+                                     detail: .subtitle("提交功能建议、点菜或补充联系方式"))
                 }
                 .supportMenuRow()
                 .accessibilityIdentifier("help.feedback")
@@ -40,6 +59,7 @@ struct HelpSettingsView: View {
                              accessibilityHint: "打开 App Store 撰写评价")
                     .accessibilityIdentifier("help.appStoreReview")
             }
+            if FeedbackClient.releaseBuild { IncidentConsentSection() }
         }
         .sheet(isPresented: $showingSupport) {
             SupportBrowser(configuration: SupportConfiguration(productID: "cook", appName: "云食册"), destination: .help)

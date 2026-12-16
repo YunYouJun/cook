@@ -10,7 +10,7 @@ options:
 packages:
   YunleSupport:
     url: https://github.com/YunLeFun/ylf.git
-    revision: cf3abd34ecca8f48bd0b394c1d310518374ac89c
+    revision: 1db79cfec2f85032f8e86cb5618412d73e5ba90a
   CookCore:
     path: CookCore
 settings:
@@ -43,6 +43,8 @@ targets:
     dependencies:
       - package: YunleSupport
         product: YunleSupportUI
+      - package: YunleSupport
+        product: YunleFeedback
       - package: YunleSupport
         product: YunleAuth
       - package: YunleSupport
@@ -225,6 +227,15 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: fun.yunle.cook.pro-storekit-tests
 schemes:
   Cook:
+    archive:
+      config: Release
+      postActions:
+        - name: Preserve verified app symbols
+          settingsTarget: Cook
+          script: |
+            if [ -z "$CI" ]; then
+              bash "$SRCROOT/scripts/store-symbols.sh" "$ARCHIVE_PATH" Cook
+            fi
     build:
       targets:
         Cook: all
