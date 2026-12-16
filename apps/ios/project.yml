@@ -10,7 +10,7 @@ options:
 packages:
   YunleSupport:
     url: https://github.com/YunLeFun/ylf.git
-    revision: 66eefa2c2c87a100c0a695f1790f111ecb1bfd83 # v0.5.0
+    revision: cf3abd34ecca8f48bd0b394c1d310518374ac89c
   CookCore:
     path: CookCore
 settings:
