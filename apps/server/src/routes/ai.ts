@@ -9,6 +9,11 @@ import {
   verifyAccountMembership,
   verifyUserIdentity,
 } from '../auth/verify.js'
+import {
+  CookAiRuntimeError,
+  createCookAiRuntimeClient,
+  readCookAiRuntimeConfig,
+} from '../lib/ai-runtime-client.js'
 import { requireCloudfunction } from '../lib/repo-paths.js'
 import { QuotaLimitError } from '../storage/types.js'
 import { setLegacyHeadersOnContext } from './standards.js'
@@ -33,6 +38,7 @@ interface IntentModule {
     createAdapters: (opts: { config: Record<string, unknown>, contract: unknown, fetchImpl?: typeof fetch }) => {
       complete: (...args: unknown[]) => Promise<unknown>
     }
+    modelPrompt: (contract: unknown) => string
     readConfig: (env?: Record<string, string | undefined>) => Record<string, unknown>
   }
 }
@@ -44,6 +50,8 @@ interface GuidanceModule {
     createAdapters: (opts: { config: Record<string, unknown>, fetchImpl?: typeof fetch }) => {
       complete: (...args: unknown[]) => Promise<unknown>
     }
+    guidancePrompt: (context: unknown) => string
+    modelUserMessage: (context: unknown) => string
     readConfig: (env?: Record<string, string | undefined>) => Record<string, unknown>
   }
 }
@@ -51,10 +59,12 @@ interface GuidanceModule {
 interface VisionModule {
   createHandler: (deps: Record<string, unknown>) => LambdaHandler
   _internal: {
+    FRIDGE_VISION_PROMPT: string
     createAdapters: (config: Record<string, unknown>, fetchImpl?: typeof fetch) => {
       recognize: (...args: unknown[]) => Promise<unknown>
     }
     readConfig: (env?: Record<string, string | undefined>) => Record<string, unknown>
+    validateNames: (value: unknown) => string[]
   }
 }
 
@@ -211,15 +221,46 @@ export function registerAiRoutes(app: Hono, options: AiRoutesOptions): void {
     }
   }
 
+  const aiRuntimeConfig = readCookAiRuntimeConfig(env)
+  const aiRuntimeClient = aiRuntimeConfig.enabled
+    ? createCookAiRuntimeClient({
+        origin: aiRuntimeConfig.origin,
+        signingSecret: aiRuntimeConfig.signingSecret,
+        fetchImpl,
+      })
+    : null
+
   const intentConfig = options.intentConfig ?? Object.freeze(intentModule._internal.readConfig(env))
   const intentAdapters = intentModule._internal.createAdapters({
     config: intentConfig,
     contract: intentContract,
     fetchImpl,
   })
+  const defaultCompleteIntent = aiRuntimeClient && intentConfig.useAiRuntime === true
+    ? async (text: string, selectedContract: unknown, uid: string) => {
+      try {
+        return await aiRuntimeClient.completeJson({
+          capability: 'json-text',
+          uid: uid || 'cook-user',
+          messages: [
+            { role: 'system', content: intentModule._internal.modelPrompt(selectedContract ?? intentContract) },
+            { role: 'user', content: text },
+          ],
+          maxOutputTokens: 2048,
+          temperatureMilli: 0,
+          timeoutMs: 20_000,
+        })
+      }
+      catch (error) {
+        if (error instanceof CookAiRuntimeError)
+          throw new intentModule._internal.IntentServiceError(error.code, 'ai_runtime')
+        throw new intentModule._internal.IntentServiceError('SERVICE_UNAVAILABLE', 'ai_runtime')
+      }
+    }
+    : intentAdapters.complete
   const intentHandler: LambdaHandler = options.intentHandler ?? intentModule.createHandler({
     ...createAuthBridge(intentModule._internal.IntentServiceError, authDeps, now),
-    complete: options.completeIntent ?? intentAdapters.complete,
+    complete: options.completeIntent ?? defaultCompleteIntent,
     verifyAppleJWS: options.verifyAppleJWS ?? ((jws: string, opts?: { now?: () => number }) => {
       defaultIntentAppleVerifier ??= intentAppleAuth.createAppleJWSVerifier({ env })
       return defaultIntentAppleVerifier(jws, opts)
@@ -237,9 +278,31 @@ export function registerAiRoutes(app: Hono, options: AiRoutesOptions): void {
     config: guidanceConfig,
     fetchImpl,
   })
+  const defaultCompleteGuidance = aiRuntimeClient && guidanceConfig.useAiRuntime === true
+    ? async (context: unknown, uid: string) => {
+      try {
+        return await aiRuntimeClient.completeJson({
+          capability: 'json-text',
+          uid: uid || 'cook-user',
+          messages: [
+            { role: 'system', content: guidanceModule._internal.guidancePrompt(context) },
+            { role: 'user', content: guidanceModule._internal.modelUserMessage(context) },
+          ],
+          maxOutputTokens: 1400,
+          temperatureMilli: 0,
+          timeoutMs: 20_000,
+        })
+      }
+      catch (error) {
+        if (error instanceof CookAiRuntimeError)
+          throw new guidanceModule._internal.GuidanceServiceError(error.code, 'ai_runtime')
+        throw new guidanceModule._internal.GuidanceServiceError('SERVICE_UNAVAILABLE', 'ai_runtime')
+      }
+    }
+    : guidanceAdapters.complete
   const guidanceHandler: LambdaHandler = options.guidanceHandler ?? guidanceModule.createHandler({
     ...createAuthBridge(guidanceModule._internal.GuidanceServiceError, authDeps, now),
-    complete: options.completeGuidance ?? guidanceAdapters.complete,
+    complete: options.completeGuidance ?? defaultCompleteGuidance,
     verifyAppleJWS: options.verifyAppleJWS ?? ((jws: string, opts?: { now?: () => number }) => {
       defaultGuidanceAppleVerifier ??= guidanceAppleAuth.createAppleJWSVerifier({ env })
       return defaultGuidanceAppleVerifier(jws, opts)
@@ -254,12 +317,46 @@ export function registerAiRoutes(app: Hono, options: AiRoutesOptions): void {
 
   const visionConfig = options.visionConfig ?? Object.freeze(visionModule._internal.readConfig(env))
   const visionAdapters = visionModule._internal.createAdapters(visionConfig, fetchImpl)
+  const defaultRecognizeVision = aiRuntimeClient && visionConfig.useAiRuntime === true
+    ? async (image: string, uid: string) => {
+      try {
+        const decoded = await aiRuntimeClient.completeJson({
+          capability: 'json-vision',
+          uid: uid || 'cook-user',
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: visionModule._internal.FRIDGE_VISION_PROMPT },
+                { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${image}` } },
+              ],
+            },
+          ],
+          maxOutputTokens: 600,
+          temperatureMilli: 100,
+          timeoutMs: 23_000,
+        }) as Record<string, unknown>
+        if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)
+          || !Array.isArray(decoded.ingredients) || Object.keys(decoded).length !== 1) {
+          throw new VisionError('INVALID_MODEL_RESPONSE')
+        }
+        return visionModule._internal.validateNames(decoded.ingredients)
+      }
+      catch (error) {
+        if (error instanceof VisionError)
+          throw error
+        if (error instanceof CookAiRuntimeError)
+          throw new VisionError(error.code)
+        throw new VisionError('SERVICE_UNAVAILABLE')
+      }
+    }
+    : visionAdapters.recognize
   const visionAuth = createAuthBridge(VisionError, authDeps, now)
   const visionHandler: LambdaHandler = options.visionHandler ?? visionModule.createHandler({
     config: visionConfig,
     verifyIdentity: visionAuth.verifyIdentity,
     readMembership: visionAuth.readMembership,
-    recognize: options.recognizeVision ?? visionAdapters.recognize,
+    recognize: options.recognizeVision ?? defaultRecognizeVision,
     verifyAppleJWS: options.verifyAppleJWS ?? ((jws: string, opts?: { now?: () => number }) => {
       defaultVisionAppleVerifier ??= visionAppleAuth.createAppleJWSVerifier({ env })
       return defaultVisionAppleVerifier(jws, opts)

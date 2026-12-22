@@ -64,14 +64,19 @@ function readConfig(env = process.env) {
   const provider = env.YUNLEFUN_AI_DEFAULT_PROVIDER ?? env.COOK_AI_PROVIDER ?? 'deepseek'
   const model = env.YUNLEFUN_AI_DEFAULT_DEEPSEEK_MODEL ?? env.COOK_AI_DEEPSEEK_MODEL ?? 'deepseek-flash'
   const apiKey = env.COOK_AI_DEEPSEEK_API_KEY ?? ''
+  const signingSecret = (env.COOK_AI_SIGNING_SECRET ?? '').trim()
+  const hasAiRuntime = /^[\x21-\x7E]{32,512}$/.test(signingSecret)
+  const hasDirectKey = apiKey.length > 0
+  const hasConflict = hasAiRuntime && hasDirectKey
   const quotaSalt = env.COOK_AI_QUOTA_SALT ?? ''
   const userDailyLimit = positiveInteger(env.COOK_AI_USER_DAILY_LIMIT, 1000)
   const userMinuteLimit = positiveInteger(env.COOK_AI_USER_MINUTE_LIMIT, 60)
   const dailyRequestBudget = positiveInteger(env.COOK_AI_DAILY_REQUEST_BUDGET, 10_000)
-  const validApiKey = apiKey.length > 0 && Buffer.byteLength(apiKey) <= 512 && /^[\x21-\x7E]+$/.test(apiKey)
+  const validApiKey = hasDirectKey && Buffer.byteLength(apiKey) <= 512 && /^[\x21-\x7E]+$/.test(apiKey)
   const configured = provider === 'deepseek'
     && typeof model === 'string' && /^deepseek-[a-z0-9][a-z0-9.-]{0,99}$/.test(model) && model.trim() === model
-    && validApiKey
+    && !hasConflict
+    && (hasAiRuntime || validApiKey)
     && quotaSalt.length >= 32 && quotaSalt.length <= 512
     && userDailyLimit !== null && userMinuteLimit !== null && dailyRequestBudget !== null
   return {
@@ -79,6 +84,7 @@ function readConfig(env = process.env) {
     provider,
     model,
     apiKey,
+    useAiRuntime: hasAiRuntime && !hasConflict,
     quotaSalt,
     userDailyLimit,
     userMinuteLimit,
@@ -537,7 +543,7 @@ function createHandler({
       // Admission can take time; an expired membership never reaches the provider.
       if (membership.expireAt <= now())
         throw new GuidanceServiceError('MEMBERSHIP_REQUIRED')
-      const draft = validateDraft(await complete(context), context)
+      const draft = validateDraft(await complete(context, identity.uid), context)
       return response(200, {
         ok: true,
         guidance: {
@@ -578,6 +584,7 @@ exports._internal = {
   GuidanceServiceError,
   createAdapters,
   guidancePrompt,
+  modelUserMessage,
   numbersAreSupported,
   parseModelResponse,
   readConfig,

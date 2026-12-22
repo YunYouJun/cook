@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import { createHash } from 'node:crypto'
+import { createHash, createHmac } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -573,4 +573,130 @@ it.each([400, 401, 403])('never forwards a rejected OIDC token to another provid
   expect(response.status).toBe(401)
   expect(fetchImpl).toHaveBeenCalledTimes(1)
   expect(fetchImpl).toHaveBeenCalledWith('https://auth.yunle.fun/api/auth/oauth2/userinfo', expect.anything())
+})
+
+describe('cook-server unified ai-runtime convergence', () => {
+  it('routes intent, guidance, and fridge-vision through signed /internal/v1/ai/generate without direct DeepSeek keys', async () => {
+    const signingSecret = 'k'.repeat(64)
+    const calls: Array<{ appId: string, capability: string, uid: string }> = []
+    const authAndGatewayFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      if (url === 'https://auth.yunle.fun/api/auth/oauth2/userinfo')
+        return Response.json({ sub: 'user-cook-gw', status: 'ACTIVE', is_anonymous: false })
+      if (url === 'https://api.yunle.fun/v1/account/me')
+        return Response.json({ membership: { isActive: true, expireAt: Date.now() + 60_000 } })
+      if (url === 'http://yunlefun-ai-runtime:3000/internal/v1/ai/generate') {
+        const rawBody = String(init?.body ?? '')
+        const sig = new Headers(init?.headers).get('x-ai-signature')
+        const expected = createHmac('sha256', signingSecret).update(`POST\n/internal/v1/ai/generate\n${rawBody}`).digest('hex')
+        expect(sig).toBe(expected)
+        const parsed = JSON.parse(rawBody) as { appId: string, capability: string, uid: string }
+        calls.push({ appId: parsed.appId, capability: parsed.capability, uid: parsed.uid })
+        if (parsed.capability === 'json-vision')
+          return Response.json({ operationId: 'op_v', chargedMicroPoints: 0, result: { json: { ingredients: ['鸡蛋', '番茄'] } } })
+        return Response.json({
+          operationId: 'op_i',
+          chargedMicroPoints: 0,
+          result: {
+            json: {
+              schemaVersion: intentContract.schemaVersion,
+              policyVersion: intentContract.policyVersion,
+              dataVersion: intentContract.dataVersion,
+              source: 'deepseek',
+              query: { stuff: [], unknown: [], avoid: [], tool: null, noSpicy: false, difficulty: [], methodGroups: [] },
+              goal: null,
+              unresolved: [],
+            },
+          },
+        })
+      }
+      throw new Error(`Unexpected URL: ${url}`)
+    }) as unknown as typeof fetch
+
+    const app = createCookServerApp({
+      store: createMemoryCookStore(),
+      env: {
+        COOK_AI_ENABLED: 'true',
+        COOK_AI_GUIDANCE_ENABLED: 'true',
+        COOK_AI_QUOTA_SALT: QUOTA_SALT,
+        COOK_AI_USER_DAILY_LIMIT: '20',
+        COOK_AI_USER_MINUTE_LIMIT: '10',
+        COOK_AI_DAILY_REQUEST_BUDGET: '200',
+        COOK_FRIDGE_VISION_ENABLED: 'true',
+        COOK_FRIDGE_VISION_PROVIDER: 'deepseek',
+        COOK_FRIDGE_VISION_QUOTA_SALT: QUOTA_SALT,
+        COOK_AI_RUNTIME_ORIGIN: 'http://yunlefun-ai-runtime:3000',
+        COOK_AI_SIGNING_SECRET: signingSecret,
+        YUNLEFUN_AI_DEFAULT_PROVIDER: 'deepseek',
+      },
+      authDeps: { fetchImpl: authAndGatewayFetch },
+    })
+
+    // Discovery stays compatible with existing iOS/Android clients
+    const capRes = await app.request('/v1/cook/ai/fridge-vision/capabilities')
+    expect(capRes.status).toBe(200)
+    expect(await capRes.json()).toEqual({ ok: true, schemaVersion: 1, provider: 'deepseek' })
+
+    const intentRes = await app.request('/v1/cook/ai/intent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer tok' },
+      body: JSON.stringify({
+        schemaVersion: intentContract.schemaVersion,
+        policyVersion: intentContract.policyVersion,
+        dataVersion: intentContract.dataVersion,
+        text: '想吃点清淡的',
+      }),
+    })
+    expect(intentRes.status).toBe(200)
+    expect(await intentRes.json()).toMatchObject({ ok: true, intent: { source: 'deepseek' } })
+
+    const visionRes = await app.request('/v1/cook/ai/fridge-vision', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer tok' },
+      body: JSON.stringify({
+        schemaVersion: 1,
+        consentVersion: 1,
+        provider: 'deepseek',
+        image: SAMPLE_JPEG_BASE64,
+      }),
+    })
+    expect(visionRes.status).toBe(200)
+    expect(await visionRes.json()).toEqual({ ok: true, schemaVersion: 1, ingredients: ['鸡蛋', '番茄'] })
+
+    expect(calls).toEqual([
+      { appId: 'cook', capability: 'json-text', uid: 'user-cook-gw' },
+      { appId: 'cook', capability: 'json-vision', uid: 'user-cook-gw' },
+    ])
+  })
+
+  it('disables managed endpoints when COOK_AI_SIGNING_SECRET conflicts with direct DeepSeek keys', async () => {
+    const app = createCookServerApp({
+      store: createMemoryCookStore(),
+      env: {
+        COOK_AI_ENABLED: 'true',
+        COOK_AI_GUIDANCE_ENABLED: 'true',
+        COOK_AI_QUOTA_SALT: QUOTA_SALT,
+        COOK_AI_USER_DAILY_LIMIT: '20',
+        COOK_AI_USER_MINUTE_LIMIT: '10',
+        COOK_AI_DAILY_REQUEST_BUDGET: '200',
+        COOK_FRIDGE_VISION_ENABLED: 'true',
+        COOK_FRIDGE_VISION_PROVIDER: 'deepseek',
+        COOK_FRIDGE_VISION_QUOTA_SALT: QUOTA_SALT,
+        COOK_AI_SIGNING_SECRET: 's'.repeat(64),
+        COOK_AI_DEEPSEEK_API_KEY: 'sk-conflict',
+        COOK_FRIDGE_VISION_DEEPSEEK_API_KEY: 'sk-conflict-vision',
+        YUNLEFUN_AI_DEFAULT_PROVIDER: 'deepseek',
+      },
+      authDeps: { fetchImpl: makeAuthFetch() },
+    })
+
+    const intentCap = await app.request('/v1/cook/ai/intent/capabilities', {
+      headers: { Authorization: 'Bearer tok' },
+    })
+    expect(intentCap.status).toBe(200)
+    expect(await intentCap.json()).toMatchObject({ ok: true, enabled: false })
+
+    const visionCap = await app.request('/v1/cook/ai/fridge-vision/capabilities')
+    expect(visionCap.status).toBe(503)
+  })
 })

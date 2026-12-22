@@ -21,9 +21,9 @@ COPY cloudfunctions/cook-fridge-vision cloudfunctions/cook-fridge-vision
 RUN pnpm -C apps/server run build && pnpm --config.allow-unused-patches=true --filter @yunyoujun/cook-server --prod deploy /app/deploy --legacy
 
 FROM node:24-bookworm-slim AS runtime
-WORKDIR /app
+WORKDIR /app/cook-server
 ENV NODE_ENV=production
-ENV PORT=3000
+ENV PORT=19142
 
 COPY --from=builder /app/deploy ./
 COPY --from=builder /workspace/apps/server/dist ./dist
@@ -35,5 +35,5 @@ COPY --from=builder /workspace/cloudfunctions/cook-ai-guidance ./cloudfunctions/
 COPY --from=builder /workspace/cloudfunctions/cook-fridge-vision ./cloudfunctions/cook-fridge-vision
 
 USER node
-EXPOSE 3000
-CMD ["node", "dist/entry-node.js"]
+EXPOSE 19142
+CMD ["node", "/app/cook-server/dist/entry-node.js"]
