@@ -38,6 +38,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import cn.yunyoujun.cook.CookApplication
+import cn.yunyoujun.cook.data.local.AndroidDiagnosticsBuffer
 import cn.yunyoujun.cook.platform.CookSceneCamera
 import cn.yunyoujun.cook.platform.CookSceneStatus
 import cn.yunyoujun.cook.platform.CookSceneView
@@ -82,7 +84,17 @@ internal fun CookSceneViewport(
 ) {
     var attempt by remember(source, ingredientNodes) { mutableIntStateOf(0) }
     key(source, ingredientNodes, attempt) {
-        val assets = LocalContext.current.assets
+        val context = LocalContext.current
+        val assets = context.assets
+        val recordSceneFailure = remember(context) {
+            {
+                (context.applicationContext as? CookApplication)
+                    ?.container
+                    ?.diagnosticsBuffer
+                    ?.recordEvent(AndroidDiagnosticsBuffer.EVENT_SCENE_RENDER_FAILED)
+                Unit
+            }
+        }
         val model by produceState<ViewportModel>(ViewportModel.Loading, assets) {
             value = withContext(Dispatchers.IO) {
                 try {
@@ -92,6 +104,7 @@ internal fun CookSceneViewport(
                     }
                     ViewportModel.Loaded(bytes)
                 } catch (_: IOException) {
+                    recordSceneFailure()
                     ViewportModel.Unavailable
                 }
             }
@@ -102,7 +115,10 @@ internal fun CookSceneViewport(
             LaunchedEffect(lifecycle) {
                 lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     delay(FIRST_FRAME_TIMEOUT_MS)
-                    if (status == CookSceneStatus.Loading) status = CookSceneStatus.Unavailable
+                    if (status == CookSceneStatus.Loading) {
+                        recordSceneFailure()
+                        status = CookSceneStatus.Unavailable
+                    }
                 }
             }
         }
@@ -145,6 +161,9 @@ internal fun CookSceneViewport(
                                 initialCamera = camera.value,
                                 reportCamera = { camera.value = it },
                                 reportStatus = { result ->
+                                    if (result == CookSceneStatus.Unavailable && status != CookSceneStatus.Unavailable) {
+                                        recordSceneFailure()
+                                    }
                                     if (status != CookSceneStatus.Unavailable) status = result
                                 },
                             )

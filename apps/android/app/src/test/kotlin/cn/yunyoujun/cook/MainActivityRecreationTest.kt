@@ -504,8 +504,13 @@ class MainActivityRecreationTest {
         assertEquals(listOf(local), store.state.value.recipes)
         composeRule.onNodeWithText("冲突菜谱另存副本").assertIsOff()
         composeRule.onNodeWithText("导入 29 道菜谱").performClick()
-        awaitText("已导入 29 道私房菜。")
-        assertEquals(incoming.dropLast(1) + local, store.state.value.recipes)
+        if (BuildConfig.COOK_PRO_STORE_ENABLED) {
+            awaitText("已达免费私房菜上限")
+            assertEquals(listOf(local), store.state.value.recipes)
+        } else {
+            awaitText("已导入 29 道私房菜。")
+            assertEquals(incoming.dropLast(1) + local, store.state.value.recipes)
+        }
     }
 
     private fun openPrivateRecipes() {

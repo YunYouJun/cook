@@ -211,7 +211,7 @@ internal fun MembershipScreen(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("会员可用功能", style = MaterialTheme.typography.titleMedium)
                 Text("收藏和浏览历史跨平台同步")
-                Text("会员智能找菜")
+                if (BuildConfig.COOK_ONLINE_AI_ENABLED) Text("会员智能找菜")
                 if (BuildConfig.COOK_FRIDGE_VISION_ENABLED) Text("冰箱批量识图")
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -295,6 +295,12 @@ if (configureReleaseSigning) {
 
 val weChatLogin = providers.gradleProperty("cook.wechat.login").orNull == "true"
 val weChatSourceDir = if (weChatLogin) "src/wechatEnabled" else "src/wechatDisabled"
+val directDistribution = when (providers.gradleProperty("cook.distribution").orNull) {
+    null, "play" -> false
+    "direct" -> true
+    else -> error("cook.distribution must be direct or play")
+}
+val updaterSourceDir = if (directDistribution) "src/updaterEnabled" else "src/updaterDisabled"
 val bundleProduceModel = providers.gradleProperty("cook.fridge.produce-model").orNull == "bundled"
 
 android {
@@ -310,8 +316,8 @@ android {
         applicationId = "fun.yunle.cook"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "2.0.0-alpha.2"
+        versionCode = 3
+        versionName = "2.0.1"
 
         val appFilingNumber = providers.environmentVariable("COOK_ANDROID_APP_FILING_NUMBER").orElse("").get().trim()
         require(appFilingNumber.isEmpty() || appFilingNumber.matches(Regex("\\p{IsHan}ICP备[0-9]+号-[0-9]+A"))) {
@@ -332,22 +338,37 @@ android {
             "off" -> false
             else -> error("cook.fridge.vision must be on or off")
         }
-        buildConfigField("boolean", "COOK_FRIDGE_VISION_ENABLED", fridgeVisionEnabled.toString())
+        val onlineAiProp = providers.gradleProperty("cook.online.ai").orNull
+        require(onlineAiProp == null || onlineAiProp == "on" || onlineAiProp == "off") {
+            "cook.online.ai must be on or off"
+        }
+        val proStoreEnabled = when (providers.gradleProperty("cook.pro.store").orNull) {
+            null, "off" -> false
+            "on" -> true
+            else -> error("cook.pro.store must be on or off")
+        }
+        buildConfigField("boolean", "COOK_PRO_STORE_ENABLED", proStoreEnabled.toString())
         buildConfigField("boolean", "COOK_BUNDLED_PRODUCE_MODEL", bundleProduceModel.toString())
 
-        val directMembershipCheckout = when (providers.gradleProperty("cook.distribution").orNull) {
-            null, "play" -> false
-            "direct" -> true
-            else -> error("cook.distribution must be direct or play")
+        buildConfigField("boolean", "COOK_WEB_MEMBERSHIP_CHECKOUT", directDistribution.toString())
+        require(!directDistribution || !proStoreEnabled) {
+            "Cook Pro requires a Google Play distribution build."
         }
-        buildConfigField("boolean", "COOK_WEB_MEMBERSHIP_CHECKOUT", directMembershipCheckout.toString())
+        buildConfigField("boolean", "COOK_SELF_UPDATE_ENABLED", directDistribution.toString())
+        val updateManifestUrl = (providers.gradleProperty("cook.update.manifest-url").orNull
+            ?: System.getenv("COOK_ANDROID_UPDATE_MANIFEST_URL")
+            ?: "https://dl.yunle.fun/cook/android-latest.json")
+            .trim()
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+        buildConfigField("String", "COOK_ANDROID_UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
         val playLedger = when (providers.gradleProperty("cook.play.billing").orNull) {
             null, "off" -> ""
             "production" -> "Production"
             "sandbox" -> "Sandbox"
             else -> error("cook.play.billing must be off, sandbox or production")
         }
-        require(!directMembershipCheckout || playLedger.isEmpty()) {
+        require(!directDistribution || playLedger.isEmpty()) {
             "Play Billing requires a Google Play distribution build."
         }
         val playLicenseTestSideload = providers.gradleProperty("cook.play.licenseTestSideload").orNull == "true"
@@ -370,6 +391,10 @@ android {
 
     sourceSets.named("main") {
         kotlin.directories += "$weChatSourceDir/kotlin"
+        kotlin.directories += "$updaterSourceDir/kotlin"
+        if (directDistribution) {
+            res.directories += "$updaterSourceDir/res"
+        }
     }
 
     if (configureReleaseSigning) {
@@ -385,13 +410,29 @@ android {
         }
     }
 
+    val onlineAiProp = providers.gradleProperty("cook.online.ai").orNull
+    val fridgeVisionProp = providers.gradleProperty("cook.fridge.vision").orNull
+    val debugOnlineAiEnabled = onlineAiProp != "off"
+    val releaseOnlineAiEnabled = onlineAiProp == "on"
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            buildConfigField("boolean", "COOK_ONLINE_AI_ENABLED", debugOnlineAiEnabled.toString())
+            buildConfigField(
+                "boolean",
+                "COOK_FRIDGE_VISION_ENABLED",
+                (debugOnlineAiEnabled && fridgeVisionProp != "off").toString(),
+            )
         }
         release {
             if (configureReleaseSigning) signingConfig = signingConfigs.getByName("release")
+            buildConfigField("boolean", "COOK_ONLINE_AI_ENABLED", releaseOnlineAiEnabled.toString())
+            buildConfigField(
+                "boolean",
+                "COOK_FRIDGE_VISION_ENABLED",
+                (releaseOnlineAiEnabled && fridgeVisionProp != "off").toString(),
+            )
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -478,6 +519,9 @@ androidComponents {
         if (weChatLogin) {
             variant.sources.manifests.addStaticManifestFile("$weChatSourceDir/AndroidManifest.xml")
         }
+        if (directDistribution) {
+            variant.sources.manifests.addStaticManifestFile("$updaterSourceDir/AndroidManifest.xml")
+        }
         variant.sources.assets?.addGeneratedSourceDirectory(
             syncCookAssets,
             SyncCookAssetsTask::outputDir,
@@ -487,7 +531,8 @@ androidComponents {
 
 dependencies {
     implementation(project(":core"))
-    implementation("fun.yunle:auth:0.2.0")
+    implementation("fun.yunle:auth:0.6.0")
+    if (directDistribution) implementation("fun.yunle:updater:0.1.0")
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.customview)

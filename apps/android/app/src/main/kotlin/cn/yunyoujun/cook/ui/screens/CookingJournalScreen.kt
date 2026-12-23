@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import cn.yunyoujun.cook.core.pro.CookEntitlementPolicy
 import cn.yunyoujun.cook.data.local.CookingRecord
 import cn.yunyoujun.cook.data.local.CookingJournalStore
 import cn.yunyoujun.cook.data.local.JournalRecipeId
@@ -57,6 +58,9 @@ internal fun CookingJournalScreen(
     showcaseAssets: ShowcaseAssetLibrary,
     recipeId: JournalRecipeId?,
     recipeTitle: (JournalRecipeId) -> String?,
+    proStoreEnabled: Boolean = false,
+    hasProAccess: Boolean = true,
+    onOpenCookPro: () -> Unit = {},
     onBack: () -> Unit,
     onOpenRecipe: (JournalRecipeId) -> Unit,
 ) {
@@ -72,7 +76,23 @@ internal fun CookingJournalScreen(
     var removalId by rememberSaveable { mutableStateOf<String?>(null) }
     var removingLearned by rememberSaveable { mutableStateOf(false) }
     var removalFailed by rememberSaveable { mutableStateOf(false) }
+    var showShowcaseProDialog by rememberSaveable { mutableStateOf(false) }
     val zone = rememberLocalCalendarClock().zone
+    val allLearnedEntries = remember(journal, zone) { journal.entries(learnedOnly = true, zone = zone) }
+    val allEligibleExhibitIndices = remember(allLearnedEntries, showcaseAssets) {
+        allLearnedEntries.mapNotNull { entry ->
+            val id = entry.record.recipeId
+            val name = recipeTitle(id) ?: return@mapNotNull null
+            if (id is JournalRecipeId.Catalog && id.id !in showcaseAssets.dishes) return@mapNotNull null
+            if (name.isEmpty()) return@mapNotNull null
+            entry.record.id
+        }.withIndex().associate { (index, id) -> id to index }
+    }
+    fun isShowcaseUnlocked(recordId: String): Boolean {
+        if (!proStoreEnabled || hasProAccess) return true
+        val index = allEligibleExhibitIndices[recordId] ?: return true
+        return CookEntitlementPolicy.canOpenSpecialShowcase(index, hasProAccess = false)
+    }
     val entries = remember(journal, learnedOnly, recipeId, zone) {
         journal.entries(learnedOnly, zone).filter { recipeId == null || it.record.recipeId == recipeId }
     }
@@ -177,15 +197,33 @@ internal fun CookingJournalScreen(
                     }
                     item("featured-dish-content") {
                         key(featured.id) {
-                            LearnedDishShowcaseContent(
-                                record = featured,
-                                packs = showcaseAssets.packsFor(featured),
-                                onOpenModel = {
-                                    featuredId = featured.id
-                                    viewingModelId = featured.id
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
+                            val showcaseUnlocked = isShowcaseUnlocked(featured.id)
+                            if (showcaseUnlocked) {
+                                LearnedDishShowcaseContent(
+                                    record = featured,
+                                    packs = showcaseAssets.packsFor(featured),
+                                    onOpenModel = {
+                                        featuredId = featured.id
+                                        viewingModelId = featured.id
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else {
+                                Card(modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier.padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(featured.recipeName, style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            "免费版可体验第 ${CookEntitlementPolicy.FREE_SPECIAL_SHOWCASE_LIMIT} 道特色 3D 展柜。升级 Cook Pro 即可解锁全部已学会菜品的展柜与模型。",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        OutlinedButton(onClick = onOpenCookPro) { Text("了解 Cook Pro") }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -235,7 +273,10 @@ internal fun CookingJournalScreen(
                                 }
                                 entry.learnedId?.let { learnedId ->
                                     if (learnedOnly && title != null) {
-                                        TextButton(onClick = { showcaseId = record.id }) { Text("查看成就") }
+                                        TextButton(onClick = {
+                                            if (isShowcaseUnlocked(record.id)) showcaseId = record.id
+                                            else showShowcaseProDialog = true
+                                        }) { Text("查看成就") }
                                     }
                                     TextButton(onClick = {
                                         removingLearned = true
@@ -268,6 +309,25 @@ internal fun CookingJournalScreen(
                 }) { Text("移除") }
             },
             dismissButton = { TextButton(onClick = { removalId = null }) { Text("取消") } },
+        )
+    }
+
+    if (showShowcaseProDialog) {
+        AlertDialog(
+            onDismissRequest = { showShowcaseProDialog = false },
+            title = { Text("已达免费 3D 展柜上限") },
+            text = {
+                Text(
+                    "免费版可体验第 ${CookEntitlementPolicy.FREE_SPECIAL_SHOWCASE_LIMIT} 道特色 3D 展柜。升级 Cook Pro 即可解锁全部已学会菜品的展柜与模型。",
+                )
+            },
+            dismissButton = { TextButton(onClick = { showShowcaseProDialog = false }) { Text("知道了") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    showShowcaseProDialog = false
+                    onOpenCookPro()
+                }) { Text("了解 Cook Pro") }
+            },
         )
     }
 }

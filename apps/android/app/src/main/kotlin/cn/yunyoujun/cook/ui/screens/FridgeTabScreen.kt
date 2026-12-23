@@ -63,6 +63,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import cn.yunyoujun.cook.AppContainer
+import cn.yunyoujun.cook.core.pro.CookEntitlementPolicy
 import cn.yunyoujun.cook.data.local.BoundedIoStreams
 import cn.yunyoujun.cook.data.local.FridgeBatchItem
 import cn.yunyoujun.cook.data.local.FridgeCategory
@@ -98,12 +99,16 @@ internal fun FridgeTabScreen(
     onCookWithIngredients: (List<String>) -> Unit,
     onOpenAccount: () -> Unit,
     onOpenMembership: () -> Unit,
+    onOpenCookPro: () -> Unit = {},
     onOpenPrivacy: () -> Unit = {},
     onChooseGalleryPhoto: () -> Unit,
 ) {
     val context = LocalContext.current
     val fridge = container.fridgeStore
     val doc by fridge.state.collectAsState()
+    val accountState by container.yunlefunSessionManager.state.collectAsState()
+    val proState by container.cookProStore.state.collectAsState()
+    val hasActiveMembership = accountState.entitlement?.isActiveAt() == true
     val personalCatalog by container.personalCatalogStore.state.collectAsState()
     val classificationFood = remember(snapshot, personalCatalog) {
         personalCatalog.toDocument().applyingTo(snapshot.data.food, includeHidden = true)
@@ -113,6 +118,7 @@ internal fun FridgeTabScreen(
     val zone = clock.zone
     var activeTab by rememberSaveable { mutableStateOf(EXPIRY_TAB) }
     var showAddItemDialog by rememberSaveable { mutableStateOf(false) }
+    var showProLimitDialog by rememberSaveable { mutableStateOf(false) }
     var showManageCategoriesDialog by rememberSaveable { mutableStateOf(false) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var historyError by remember { mutableStateOf<String?>(null) }
@@ -173,7 +179,13 @@ internal fun FridgeTabScreen(
                     color = if (priority.isNotEmpty()) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(onClick = { showAddItemDialog = true }) { Text("入库") }
+                    Button(onClick = {
+                        if (proState.canAddFridgeItem(stock.size, hasActiveMembership)) {
+                            showAddItemDialog = true
+                        } else {
+                            showProLimitDialog = true
+                        }
+                    }) { Text("入库") }
                     OutlinedButton(onClick = photoIntake::open) { Text("拍照识别") }
                     OutlinedButton(onClick = { showManageCategoriesDialog = true }) { Text("分类") }
                     TextButton(onClick = { showHistory = true }) { Text("冰箱历史") }
@@ -308,6 +320,10 @@ internal fun FridgeTabScreen(
                                     }
                                 }
                                 TextButton(onClick = {
+                                    if (!proState.canAddFridgeItem(stock.size, hasActiveMembership)) {
+                                        showProLimitDialog = true
+                                        return@TextButton
+                                    }
                                     runCatching { container.fridgeStore.restoreItem(batch.id) }
                                         .onFailure { historyError = "食材未恢复，请重试。" }
                                 }) { Text("恢复") }
@@ -338,8 +354,14 @@ internal fun FridgeTabScreen(
             onCreateCategory = fridge::addCategory,
             onDismiss = { showAddItemDialog = false },
             onSave = { additions ->
-                container.fridgeStore.addItems(additions)
-                showAddItemDialog = false
+                if (proState.canAddFridgeItems(stock.size, additions.size, hasActiveMembership)) {
+                    container.fridgeStore.addItems(additions)
+                    showAddItemDialog = false
+                    true
+                } else {
+                    showProLimitDialog = true
+                    false
+                }
             },
         )
     }
@@ -565,7 +587,12 @@ internal fun FridgeTabScreen(
                             dateKind = estimate.kind,
                         )
                     }
-                    container.fridgeStore.addItems(additions)
+                    if (!proState.canAddFridgeItems(stock.size, additions.size, hasActiveMembership)) {
+                        showProLimitDialog = true
+                        throw IllegalStateException("已达免费冰箱上限，已保留识别结果。")
+                    } else {
+                        container.fridgeStore.addItems(additions)
+                    }
                 },
                 onSaved = photoIntake::close,
             )
@@ -780,6 +807,10 @@ internal fun FridgeTabScreen(
                             val kind = review.kind ?: return@Button
                             val categoryId = selectedCategoryId?.takeIf(categoriesById::containsKey) ?: automaticId
                             val quantity = if (dates.cut) "已切开" else ""
+                            if (!proState.canAddFridgeItem(stock.size, hasActiveMembership)) {
+                                showProLimitDialog = true
+                                return@Button
+                            }
                             photoIntake.saveSingleItem(draft) {
                                 container.fridgeStore.addItem(
                                     ingredientName = effectiveName,
@@ -927,6 +958,25 @@ internal fun FridgeTabScreen(
                 dismissButton = { TextButton(onClick = { removingCategoryId = null }) { Text("取消") } },
             )
         }
+    }
+
+    if (showProLimitDialog) {
+        AlertDialog(
+            onDismissRequest = { showProLimitDialog = false },
+            title = { Text("已达免费冰箱上限") },
+            text = {
+                Text(
+                    "免费版最多新增 ${CookEntitlementPolicy.FREE_FRIDGE_IN_STOCK_LIMIT} 份在库食材。已有记录不会删除或锁定，仍可随时查看、编辑与消耗。升级 Cook Pro 即可无限记录。",
+                )
+            },
+            dismissButton = { TextButton(onClick = { showProLimitDialog = false }) { Text("知道了") } },
+            confirmButton = {
+                Button(onClick = {
+                    showProLimitDialog = false
+                    onOpenCookPro()
+                }) { Text("了解 Cook Pro") }
+            },
+        )
     }
 }
 

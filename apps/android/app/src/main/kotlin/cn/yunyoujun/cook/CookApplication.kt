@@ -2,6 +2,7 @@ package cn.yunyoujun.cook
 
 import android.app.Application
 import android.provider.Settings
+import cn.yunyoujun.cook.data.local.AndroidDiagnosticsBuffer
 import cn.yunyoujun.cook.data.local.AndroidKeystoreVault
 import cn.yunyoujun.cook.data.local.CookDatabase
 import cn.yunyoujun.cook.data.local.CookingJournalStore
@@ -24,15 +25,21 @@ import cn.yunyoujun.cook.data.remote.ManagedCookAIService
 import cn.yunyoujun.cook.data.remote.ManagedStepGuidanceService
 import cn.yunyoujun.cook.data.remote.PlayMembershipService
 import cn.yunyoujun.cook.data.remote.RecipeImageLoader
+import cn.yunyoujun.cook.data.remote.SupportIssueClient
 import cn.yunyoujun.cook.data.remote.YunlefunAccountService
 import cn.yunyoujun.cook.data.remote.YunlefunSessionManager
 import cn.yunyoujun.cook.data.repository.CookCatalogRepository
 import cn.yunyoujun.cook.data.repository.UserLibraryRepository
+import cn.yunyoujun.cook.platform.AppUpdateController
+import cn.yunyoujun.cook.platform.AppUpdateHost
+import cn.yunyoujun.cook.platform.CookProStore
 import cn.yunyoujun.cook.platform.FridgeDailyReminderScheduler
+import cn.yunyoujun.cook.platform.GooglePlayCookProBillingClient
 import cn.yunyoujun.cook.platform.GooglePlayMembershipBilling
 import cn.yunyoujun.cook.platform.KitchenNotificationHelper
 import cn.yunyoujun.cook.platform.KitchenTimerScheduler
 import cn.yunyoujun.cook.platform.PlayMembershipStore
+import cn.yunyoujun.cook.platform.SharedPrefsCookProPersistence
 import cn.yunyoujun.cook.platform.createWeChatAuthorization
 import cn.yunyoujun.cook.platform.playMembershipLedger
 import cn.yunyoujun.cook.platform.validatedNetworkChanges
@@ -48,7 +55,12 @@ import java.io.File
 
 class AppContainer(application: Application) {
     val database: CookDatabase by lazy { CookDatabase.create(application) }
-    val catalogRepository: CookCatalogRepository by lazy { CookCatalogRepository(application.assets) }
+    val catalogRepository: CookCatalogRepository by lazy {
+        CookCatalogRepository(
+            assets = application.assets,
+            onLoadFailed = { diagnosticsBuffer.recordEvent(AndroidDiagnosticsBuffer.EVENT_CATALOG_LOAD_FAILED) },
+        )
+    }
     internal val recipeImages by lazy { RecipeImageLoader() }
     val preferencesStore: DevicePreferencesStore by lazy { DevicePreferencesStore(application) }
     val vault: SecretVault by lazy { AndroidKeystoreVault(application) }
@@ -61,6 +73,7 @@ class AppContainer(application: Application) {
             accountWebsiteBootCount = runCatching {
                 Settings.Global.getInt(application.contentResolver, Settings.Global.BOOT_COUNT, -1)
             }.getOrNull()?.takeIf { it >= 0 },
+            onSyncFailed = { diagnosticsBuffer.recordEvent(AndroidDiagnosticsBuffer.EVENT_SYNC_FAILED) },
         )
     }
     internal val yunlefunAccountService by lazy { YunlefunAccountService() }
@@ -75,6 +88,12 @@ class AppContainer(application: Application) {
                 checkoutVault = vault,
             )
         }
+    }
+    internal val appUpdateController: AppUpdateController? by lazy {
+        AppUpdateHost.create(
+            application,
+            CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        )
     }
     internal val weChatAuthorization by lazy {
         createWeChatAuthorization(application)
@@ -99,9 +118,20 @@ class AppContainer(application: Application) {
     val videoStore: PrivateRecipeVideoStore by lazy {
         PrivateRecipeVideoStore(application).also { it.removeAbandonedDrafts() }
     }
+    val diagnosticsBuffer: AndroidDiagnosticsBuffer by lazy { AndroidDiagnosticsBuffer(application) }
+    val supportIssueClient: SupportIssueClient by lazy { SupportIssueClient() }
     val feedbackClient: FeedbackClient by lazy { FeedbackClient() }
-    internal val fridgeVisionService by lazy {
-        if (BuildConfig.COOK_FRIDGE_VISION_ENABLED) FridgeVisionService() else null
+    val proStoreEnabled: Boolean = BuildConfig.COOK_PRO_STORE_ENABLED
+    internal val cookProStore: CookProStore by lazy {
+        CookProStore(
+            storeEnabled = proStoreEnabled,
+            billing = GooglePlayCookProBillingClient(application),
+            persistence = SharedPrefsCookProPersistence(application),
+        )
+    }
+    val onlineAiEnabled: Boolean = BuildConfig.COOK_ONLINE_AI_ENABLED
+    val fridgeVisionService by lazy {
+        if (onlineAiEnabled && BuildConfig.COOK_FRIDGE_VISION_ENABLED) FridgeVisionService() else null
     }
     internal val fridgeProduceClassifier: FridgeProduceClassifier by lazy { FridgeProduceClassifier(application.assets) }
     internal val fridgeProduceModelStore by lazy {
@@ -115,8 +145,12 @@ class AppContainer(application: Application) {
         )
     }
     val deepSeekClient: DeepSeekByokClient by lazy { DeepSeekByokClient() }
-    val managedAiService: ManagedCookAIService by lazy { ManagedCookAIService() }
-    val managedStepGuidanceService: ManagedStepGuidanceService by lazy { ManagedStepGuidanceService() }
+    val managedAiService: ManagedCookAIService by lazy {
+        ManagedCookAIService(rawEndpoint = if (onlineAiEnabled) ManagedCookAIService.DEFAULT_ENDPOINT else null)
+    }
+    val managedStepGuidanceService: ManagedStepGuidanceService by lazy {
+        ManagedStepGuidanceService(rawEndpoint = if (onlineAiEnabled) ManagedStepGuidanceService.DEFAULT_ENDPOINT else null)
+    }
 }
 
 class CookApplication : Application() {
@@ -126,6 +160,8 @@ class CookApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        container.diagnosticsBuffer.installCrashMarkerHandler()
+        container.diagnosticsBuffer.consumeLastCrashMarker()
         KitchenNotificationHelper.ensureChannels(this)
         KitchenTimerScheduler.reschedulePersistedTimers(this)
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {

@@ -175,6 +175,8 @@ internal class DeviceBackupStore(
     private val journal: CookingJournalStore,
     private val videos: PrivateRecipeVideoStore,
 ) {
+    class BackupQuotaExceeded(message: String) : IllegalStateException(message)
+
     suspend fun export(): ByteArray = withContext(Dispatchers.IO) {
         encode(json.encodeToString(capture(includeVideos = false).document))
     }
@@ -245,7 +247,11 @@ internal class DeviceBackupStore(
         return preview
     }
 
-    suspend fun restorePrivateRecipesWithVideos(preview: DeviceBackupPreview, open: () -> InputStream) =
+    suspend fun restorePrivateRecipesWithVideos(
+        preview: DeviceBackupPreview,
+        open: () -> InputStream,
+        maxPrivateRecipes: Int? = null,
+    ) =
         withContext(Dispatchers.IO) {
             val drafts = mutableMapOf<String, PrivateVideoDraft>()
             val installed = mutableMapOf<String, PrivateRecipeVideo>()
@@ -269,7 +275,7 @@ internal class DeviceBackupStore(
                     recipe.copy(video = video)
                 }
                 coroutineContext.ensureActive()
-                privateRecipes.restoreBackup(recipes.copy(recipes = restored))
+                privateRecipes.restoreBackup(recipes.copy(recipes = restored), maxTotalRecipes = maxPrivateRecipes)
             } finally {
                 drafts.values.forEach(videos::discard)
                 installed.values.forEach { privateRecipes.removeUnreferencedVideo(it, videos) }
@@ -287,12 +293,17 @@ internal class DeviceBackupStore(
         if (it.size > BYTE_LIMIT) throw BoundedIoStreams.TooLargeException(BYTE_LIMIT)
     }
 
-    suspend fun restore(document: DeviceBackupDocument, section: DeviceBackupSection) = withContext(Dispatchers.IO) {
+    suspend fun restore(
+        document: DeviceBackupDocument,
+        section: DeviceBackupSection,
+        maxFridgeInStock: Int? = null,
+        maxPrivateRecipes: Int? = null,
+    ) = withContext(Dispatchers.IO) {
         when (section) {
             DeviceBackupSection.LIBRARY -> library.restoreDeviceLibrary(document.library)
             DeviceBackupSection.PREFERENCES -> preferences.restoreBackup(document.preferences)
-            DeviceBackupSection.FRIDGE -> fridge.restoreBackup(document.fridge)
-            DeviceBackupSection.PRIVATE_RECIPES -> privateRecipes.restoreBackup(document.privateRecipes)
+            DeviceBackupSection.FRIDGE -> fridge.restoreBackup(document.fridge, maxInStock = maxFridgeInStock)
+            DeviceBackupSection.PRIVATE_RECIPES -> privateRecipes.restoreBackup(document.privateRecipes, maxTotalRecipes = maxPrivateRecipes)
             DeviceBackupSection.PERSONAL_CATALOG -> personalCatalog.restoreBackup(document.personalCatalog)
             DeviceBackupSection.JOURNAL -> journal.restoreBackup(document.journal)
         }

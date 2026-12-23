@@ -1178,6 +1178,7 @@ class YunlefunSessionManager(
     private val membershipService: MembershipService = MembershipService(),
     networkChanges: Flow<Unit> = emptyFlow(),
     private val accountWebsiteBootCount: Int? = null,
+    private val onSyncFailed: () -> Unit = {},
 ) {
     private val accountDao = database.accountLibraryDao()
     private val deviceDao = database.deviceLibraryDao()
@@ -2438,7 +2439,9 @@ class YunlefunSessionManager(
                         merged
                     }
                 } catch (error: Exception) {
-                    if (error !is CancellationException) mutationMutex.withLock {
+                    if (error !is CancellationException) {
+                        onSyncFailed()
+                        mutationMutex.withLock {
                         if (matchesSyncLocked(target)) {
                             // A newer result supersedes any older timed retry for this account.
                             lastTransientSyncTarget = target.takeIf { isTransientSyncFailure(error) }
@@ -2451,6 +2454,7 @@ class YunlefunSessionManager(
                                 queueSyncLocked()
                             }
                         }
+                    }
                     }
                     throw error
                 } finally {

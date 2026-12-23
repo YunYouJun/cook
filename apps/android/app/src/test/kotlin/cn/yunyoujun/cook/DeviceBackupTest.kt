@@ -328,6 +328,49 @@ class DeviceBackupTest {
         }
     }
 
+    @Test
+    fun restoreEnforcesProQuotasWithoutMutatingState() = runBlocking {
+        fixture().use { source ->
+            fixture().use { destination ->
+                source.fridge.addItems(
+                    (1..3).map {
+                        FridgeBatchItem(
+                            ingredientName = "番茄$it",
+                            categoryId = FridgeBatchItem.DEFAULT_CATEGORY_ID,
+                            addedAtMs = 1_000L + it,
+                        )
+                    },
+                )
+                source.privateRecipes.upsertRecipe(
+                    recipe().copy(customId = "r-1", name = "番茄炒蛋"),
+                )
+                source.privateRecipes.upsertRecipe(
+                    recipe().copy(customId = "r-2", name = "青菜豆腐"),
+                )
+                val bytes = source.backup.export()
+                val document = destination.backup.read(bytes.inputStream())
+
+                val fridgeResult = runCatching {
+                    destination.backup.restore(document, DeviceBackupSection.FRIDGE, maxFridgeInStock = 2)
+                }
+                assertTrue(fridgeResult.exceptionOrNull() is DeviceBackupStore.BackupQuotaExceeded)
+                assertTrue(destination.fridge.state.value.stock.isEmpty())
+
+                val recipesResult = runCatching {
+                    destination.backup.restore(document, DeviceBackupSection.PRIVATE_RECIPES, maxPrivateRecipes = 1)
+                }
+                assertTrue(recipesResult.exceptionOrNull() is DeviceBackupStore.BackupQuotaExceeded)
+                assertTrue(destination.privateRecipes.state.value.recipes.isEmpty())
+
+                destination.backup.restore(document, DeviceBackupSection.FRIDGE, maxFridgeInStock = 3)
+                assertEquals(3, destination.fridge.state.value.stock.size)
+
+                destination.backup.restore(document, DeviceBackupSection.PRIVATE_RECIPES, maxPrivateRecipes = 2)
+                assertEquals(2, destination.privateRecipes.state.value.recipes.size)
+            }
+        }
+    }
+
     private fun fixture(): Fixture {
         val root = temporary.newFolder()
         val base = ApplicationProvider.getApplicationContext<Context>()

@@ -56,13 +56,20 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import cn.yunyoujun.cook.BuildConfig
 import cn.yunyoujun.cook.data.remote.YunlefunSSO
 import cn.yunyoujun.cook.data.repository.CookCatalogSnapshot
+import cn.yunyoujun.cook.platform.AppUpdateAboutSection
+import cn.yunyoujun.cook.platform.AppUpdateController
 import cn.yunyoujun.cook.platform.RecipeShareLinks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AboutSettingsScreen(snapshot: CookCatalogSnapshot, onOpenRecipeData: () -> Unit, onBack: () -> Unit) {
+internal fun AboutSettingsScreen(
+    snapshot: CookCatalogSnapshot,
+    onOpenRecipeData: () -> Unit,
+    onBack: () -> Unit,
+    appUpdateController: AppUpdateController? = null,
+) {
     val context = LocalContext.current
     Scaffold(topBar = {
         TopAppBar(
@@ -92,13 +99,14 @@ internal fun AboutSettingsScreen(snapshot: CookCatalogSnapshot, onOpenRecipeData
                         }
                     }
                     HorizontalDivider()
-                    SettingsNavRow("菜谱数据版本", snapshot.data.meta.dataVersion, onOpenRecipeData)
+                    SettingsNavRow("菜谱数据版本", snapshot.data.meta.dataVersion, onClick = onOpenRecipeData)
                     HorizontalDivider()
                     AppLinkSettingsRow()
                     HorizontalDivider()
                     SettingsNavRow("更新日志", "查看云食册的版本记录") {
                         context.openExternalLink("https://docs.yunyoujun.cn/projects/cook/changelog")
                     }
+                    AppUpdateAboutSection(appUpdateController)
                     HorizontalDivider()
                     SettingsNavRow("网页版：食用手册", "在浏览器中打开食用手册") {
                         context.openExternalLink("https://cook.yunyoujun.cn/")

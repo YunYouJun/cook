@@ -348,3 +348,102 @@ internal suspend fun checkManagedAiAccess(
     val guidanceResult = async { probe(guidance.isConfigured, guidance::checkAccess) }
     ManagedAiSettingsAccess(searchResult.await(), guidanceResult.await())
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun OnlineAiUnavailableScreen(
+    onBack: () -> Unit,
+    vault: SecretVault? = null,
+    preferences: DevicePreferencesStore? = null,
+) {
+    val scope = rememberCoroutineScope()
+    var hasStoredKey by remember(vault) { mutableStateOf(false) }
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var statusMessage by rememberSaveable { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(vault) {
+        if (vault == null) return@LaunchedEffect
+        hasStoredKey = withContext(Dispatchers.IO) {
+            runCatching { vault.readSecret(AndroidKeystoreVault.KEY_DEEPSEEK_API_KEY) != null }
+                .getOrDefault(false)
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("AI 辅助设置") },
+                navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
+            )
+        },
+    ) { inner ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(inner).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("当前版本未启用联网 AI", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "本机构建默认仅保留离线能力。普通找菜、整句本地解析、冰箱包装文字识别与厨房工作台均可离线正常使用。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (hasStoredKey && vault != null) {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("已保存的个人 DeepSeek Key", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "检测到旧版本留在本机加密库中的 DeepSeek API Key，当前构建不会读取或使用它。你可以随时删除。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(onClick = { confirmDelete = true }) {
+                            Text("删除已保存的个人 DeepSeek Key")
+                        }
+                    }
+                }
+            }
+            statusMessage?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            OutlinedButton(onClick = onBack) { Text("返回") }
+        }
+    }
+
+    if (confirmDelete && vault != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("删除已保存的 DeepSeek Key？") },
+            text = { Text("仅清除本机加密库中的 API Key，不影响收藏、冰箱或私房菜数据。") },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    scope.launch {
+                        val removed = withContext(Dispatchers.IO) {
+                            runCatching { vault.deleteSecret(AndroidKeystoreVault.KEY_DEEPSEEK_API_KEY) }.isSuccess
+                        }
+                        if (removed) {
+                            hasStoredKey = false
+                            if (preferences?.current?.aiProviderMode == AiProviderMode.BYOK_DEEPSEEK) {
+                                preferences.setAiProviderMode(AiProviderMode.DISABLED)
+                            }
+                            statusMessage = "已清除本机保存的 DeepSeek API Key。"
+                        } else {
+                            statusMessage = "暂时无法清除本机 Key，请重试。"
+                        }
+                    }
+                }) { Text("删除 Key") }
+            },
+        )
+    }
+}

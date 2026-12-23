@@ -51,16 +51,18 @@ internal fun KitchenStepGuidance(
     stepCompleted: Boolean,
     servings: Int,
     provider: AiProviderMode,
+    onlineAiEnabled: Boolean = container.onlineAiEnabled,
     onOpenAiSettings: () -> Unit,
     onOpenAccount: () -> Unit,
     onOpenMembership: () -> Unit,
 ) {
+    val effectiveProvider = if (onlineAiEnabled) provider else AiProviderMode.DISABLED
     val sessions = container.yunlefunSessionManager
     val accountState by sessions.state.collectAsStateWithLifecycle()
     val session = accountState.membershipSession
     val revision = accountState.revision
     val context = KitchenStepGuidanceModel.Context(
-        recipe.id, recipeText, dataVersion, step.id, stepCompleted, servings, provider, revision,
+        recipe.id, recipeText, dataVersion, step.id, stepCompleted, servings, effectiveProvider, revision,
     )
     LaunchedEffect(model, context) { model.bind(context) }
     if (model.context != context) return
@@ -69,7 +71,7 @@ internal fun KitchenStepGuidance(
         val workbench = container.workbenchStore.entry(recipe.id)
         if (sessions.state.value.revision != revision ||
             (session != null && !sessions.isCurrentMembershipSession(session)) ||
-            container.preferencesStore.state.value.aiProviderMode != provider ||
+            (if (onlineAiEnabled) container.preferencesStore.state.value.aiProviderMode else AiProviderMode.DISABLED) != effectiveProvider ||
             workbench.servings != servings || (step.id in workbench.checkedSteps) != stepCompleted
         ) {
             throw CancellationException("Cooking guidance context changed")
@@ -81,8 +83,9 @@ internal fun KitchenStepGuidance(
             model = model,
             stepNumber = stepNumber,
             stepText = step.text,
-            provider = provider,
+            provider = effectiveProvider,
             signedIn = session != null,
+            onlineAiEnabled = onlineAiEnabled,
             makePrompt = { kind, question ->
                 StepGuidancePrompt(
                     recipe = recipe,
@@ -97,7 +100,7 @@ internal fun KitchenStepGuidance(
             },
             perform = { prompt ->
                 assertCurrent()
-                val draft = when (provider) {
+                val draft = when (effectiveProvider) {
                     AiProviderMode.DISABLED -> throw StepGuidanceException.NotConfigured()
                     AiProviderMode.BYOK_DEEPSEEK -> {
                         val apiKey = withContext(Dispatchers.IO) {
@@ -135,6 +138,7 @@ internal fun KitchenStepGuidanceDialog(
     stepText: String,
     provider: AiProviderMode,
     signedIn: Boolean,
+    onlineAiEnabled: Boolean = true,
     makePrompt: (StepGuidanceKind, String?) -> StepGuidancePrompt,
     perform: suspend (StepGuidancePrompt) -> StepGuidanceDraft,
     onOpenAiSettings: () -> Unit,
@@ -190,7 +194,9 @@ internal fun KitchenStepGuidanceDialog(
                     Text("正在核对当前步骤原文…", style = MaterialTheme.typography.bodySmall)
                 }
                 problem?.let { error ->
-                    Text(error.message.orEmpty(), color = MaterialTheme.colorScheme.error)
+                    if (onlineAiEnabled || error !is StepGuidanceException.NotConfigured) {
+                        Text(error.message.orEmpty(), color = MaterialTheme.colorScheme.error)
+                    }
                     when (error) {
                         is StepGuidanceException.LoginRequired -> TextButton(onClick = {
                             model.close()
@@ -200,10 +206,20 @@ internal fun KitchenStepGuidanceDialog(
                             model.close()
                             onOpenMembership()
                         }) { Text("查看会员权益") }
-                        is StepGuidanceException.NotConfigured, is StepGuidanceException.Authentication -> TextButton(onClick = {
-                            model.close()
-                            onOpenAiSettings()
-                        }) { Text("AI 设置") }
+                        is StepGuidanceException.NotConfigured, is StepGuidanceException.Authentication -> {
+                            if (onlineAiEnabled) {
+                                TextButton(onClick = {
+                                    model.close()
+                                    onOpenAiSettings()
+                                }) { Text("AI 设置") }
+                            } else {
+                                Text(
+                                    "当前版本未启用联网 AI，可继续对照本步原文操作。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                         else -> model.lastRequest?.let { request ->
                             TextButton(onClick = { submit(request.kind, request.question) }) { Text("重试") }
                         }

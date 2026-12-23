@@ -70,6 +70,7 @@ sealed interface CatalogLoadState {
 
 class CookCatalogRepository(
     private val assets: AssetManager,
+    private val onLoadFailed: () -> Unit = {},
 ) {
     private val _state = MutableStateFlow<CatalogLoadState>(CatalogLoadState.Loading)
     val state: StateFlow<CatalogLoadState> = _state.asStateFlow()
@@ -86,7 +87,10 @@ class CookCatalogRepository(
         }
         _state.value = result.fold(
             onSuccess = { CatalogLoadState.Ready(it) },
-            onFailure = { CatalogLoadState.Failed(it.message ?: "无法读取内置菜谱包") },
+            onFailure = {
+                onLoadFailed()
+                CatalogLoadState.Failed(it.message ?: "无法读取内置菜谱包")
+            },
         )
     }
 

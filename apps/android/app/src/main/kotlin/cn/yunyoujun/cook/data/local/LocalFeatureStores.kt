@@ -390,24 +390,33 @@ class FridgeStore(context: Context) {
     fun formatLocalDate(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate().toString()
 
-    internal fun restoreBackup(backup: FridgeDocument) = update { current ->
-        if (current == FridgeDocument()) return@update backup
-        val categories = current.categories.toMutableList()
-        val byId = categories.associateBy { it.id }.toMutableMap()
-        val categoryIds = backup.categories.associate { incoming ->
-            val target = byId[incoming.id]
-                ?: categories.firstOrNull { it.name.equals(incoming.name, ignoreCase = true) }
-                ?: incoming.also {
-                    categories += it
-                    byId[it.id] = it
-                }
-            incoming.id to target.id
+    internal fun restoreBackup(backup: FridgeDocument, maxInStock: Int? = null) = update { current ->
+        val next = if (current == FridgeDocument()) {
+            backup
+        } else {
+            val categories = current.categories.toMutableList()
+            val byId = categories.associateBy { it.id }.toMutableMap()
+            val categoryIds = backup.categories.associate { incoming ->
+                val target = byId[incoming.id]
+                    ?: categories.firstOrNull { it.name.equals(incoming.name, ignoreCase = true) }
+                    ?: incoming.also {
+                        categories += it
+                        byId[it.id] = it
+                    }
+                incoming.id to target.id
+            }
+            val currentItems = current.items.mapTo(HashSet()) { it.id }
+            val newItems = backup.items.filterNot { it.id in currentItems }.map {
+                it.copy(categoryId = categoryIds.getValue(it.categoryId))
+            }
+            current.copy(categories = categories, items = current.items + newItems)
         }
-        val currentItems = current.items.mapTo(HashSet()) { it.id }
-        val newItems = backup.items.filterNot { it.id in currentItems }.map {
-            it.copy(categoryId = categoryIds.getValue(it.categoryId))
+        val currentInStock = current.stock.size
+        val nextInStock = next.stock.size
+        if (maxInStock != null && nextInStock > currentInStock && nextInStock > maxInStock) {
+            throw DeviceBackupStore.BackupQuotaExceeded("已达免费冰箱库存上限（${maxInStock} 样），升级 Cook Pro 后可继续恢复。")
         }
-        current.copy(categories = categories, items = current.items + newItems)
+        next
     }
 
     private fun update(transform: (FridgeDocument) -> FridgeDocument) {
@@ -766,6 +775,7 @@ class PrivateRecipesStore(
     )
 
     internal class ImportChanged : IllegalStateException()
+    internal class ImportQuotaExceeded : IllegalStateException("已达免费私房菜上限")
 
     internal fun previewImport(rawText: String): ImportPreview =
         previewImport(PrivateRecipeNativeFile.parse(rawText))
@@ -780,7 +790,7 @@ class PrivateRecipesStore(
     }
 
     @Synchronized
-    internal fun commitImport(preview: ImportPreview, keepCopies: Boolean): Int {
+    internal fun commitImport(preview: ImportPreview, keepCopies: Boolean, maxTotalRecipes: Int? = null): Int {
         val current = _state.value
         if (current !== preview.current) throw ImportChanged()
         val inserts = preview.plan.recordsToInsert(
@@ -788,6 +798,9 @@ class PrivateRecipesStore(
             currentIds = current.recipes.map { it.customId }.toSet(),
         )
         if (inserts.isEmpty()) return 0
+        if (maxTotalRecipes != null && current.recipes.size + inserts.size > maxTotalRecipes) {
+            throw ImportQuotaExceeded()
+        }
         val nextRecipes = inserts + current.recipes
         val next = current.copy(
             recipes = nextRecipes,
@@ -799,11 +812,15 @@ class PrivateRecipesStore(
         return inserts.size
     }
 
-    internal fun restoreBackup(backup: BackupPrivateRecipes) = update { current ->
+    internal fun restoreBackup(backup: BackupPrivateRecipes, maxTotalRecipes: Int? = null) = update { current ->
         val activeIds = current.recipes.mapTo(HashSet()) { it.customId }
         val deletedIds = (current.deletedIds + backup.deletedIds) - activeIds
         val additions = PrivateRecipeImport(current.recipes, backup.recipes, deletedIds)
             .recordsToInsert(keepCopies = false, currentIds = activeIds)
+        val nextCount = current.recipes.size + additions.size
+        if (maxTotalRecipes != null && additions.isNotEmpty() && nextCount > maxTotalRecipes) {
+            throw DeviceBackupStore.BackupQuotaExceeded("已达免费私房菜上限（${maxTotalRecipes} 道），升级 Cook Pro 后可继续恢复。")
+        }
         current.copy(recipes = additions + current.recipes, deletedIds = deletedIds)
     }
 

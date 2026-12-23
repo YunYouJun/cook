@@ -104,7 +104,7 @@ internal fun CookSearchIntentReview(
     val prefs by preferences.state.collectAsState()
     val sessions = container.yunlefunSessionManager
     val account by sessions.state.collectAsState()
-    val mode = prefs.aiProviderMode
+    val mode = if (container.onlineAiEnabled) prefs.aiProviderMode else AiProviderMode.DISABLED
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val parser = remember(snapshot) { LocalSearchIntentParser(snapshot.data, snapshot.availableDietaryGoals) }
@@ -135,7 +135,7 @@ internal fun CookSearchIntentReview(
         }
     }
 
-    val remoteAvailable = when (mode) {
+    val remoteAvailable = container.onlineAiEnabled && when (mode) {
         AiProviderMode.DISABLED -> false
         AiProviderMode.BYOK_DEEPSEEK -> hasKey
         AiProviderMode.MANAGED_MEMBERSHIP -> account.membershipSession != null &&
@@ -193,7 +193,7 @@ internal fun CookSearchIntentReview(
         job.start()
     }
 
-    if (showAiSettings) {
+    if (showAiSettings && container.onlineAiEnabled) {
         BackHandler { showAiSettings = false }
         AiSettingsScreen(container, onBack = { showAiSettings = false })
         return
@@ -266,13 +266,15 @@ internal fun CookSearchIntentReview(
                         confirmSend = true
                     }) { Text(if (mode == AiProviderMode.MANAGED_MEMBERSHIP) "智能找菜 · 会员 DeepSeek" else "智能找菜 · DeepSeek") }
                 }
-                TextButton(onClick = {
-                    focus.clearFocus()
-                    cancelRequest()
-                    showAiSettings = true
-                }) { Text("AI 设置") }
+                if (container.onlineAiEnabled) {
+                    TextButton(onClick = {
+                        focus.clearFocus()
+                        cancelRequest()
+                        showAiSettings = true
+                    }) { Text("AI 设置") }
+                }
             }
-            if (mode == AiProviderMode.MANAGED_MEMBERSHIP && !remoteAvailable) {
+            if (container.onlineAiEnabled && mode == AiProviderMode.MANAGED_MEMBERSHIP && !remoteAvailable) {
                 Text("会员智能识别当前不可用。", style = MaterialTheme.typography.bodySmall)
             }
             if (request != null) {

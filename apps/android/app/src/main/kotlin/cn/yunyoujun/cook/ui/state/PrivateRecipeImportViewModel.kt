@@ -22,6 +22,8 @@ internal class PrivateRecipeImportViewModel(private val store: PrivateRecipesSto
         private set
     var message by mutableStateOf<String?>(null)
         private set
+    var quotaExceeded by mutableStateOf(false)
+        private set
 
     fun readFile(resolver: ContentResolver, uri: Uri) = prepare {
         resolver.openInputStream(uri)?.use { BoundedIoStreams.readUtf8Bounded(it, PrivateRecipeFile.BYTE_LIMIT) }
@@ -39,19 +41,25 @@ internal class PrivateRecipeImportViewModel(private val store: PrivateRecipesSto
         }
     }
 
-    fun confirm(keepCopies: Boolean) {
+    fun confirm(keepCopies: Boolean, maxTotalRecipes: Int? = null) {
         val pending = preview ?: return
         performImport {
             try {
-                val count = withContext(Dispatchers.IO) { store.commitImport(pending, keepCopies) }
+                val count = withContext(Dispatchers.IO) {
+                    store.commitImport(pending, keepCopies, maxTotalRecipes = maxTotalRecipes)
+                }
                 preview = null
                 message = "已导入 $count 道私房菜。"
+            } catch (_: PrivateRecipesStore.ImportQuotaExceeded) {
+                quotaExceeded = true
             } catch (_: PrivateRecipesStore.ImportChanged) {
                 preview = withContext(Dispatchers.IO) { store.previewImport(pending.incoming) }
                 message = "本机私房菜已变化，请核对更新后的预览再确认。"
             }
         }
     }
+
+    fun clearQuotaExceeded() { quotaExceeded = false }
 
     fun cancel() {
         if (!working) {

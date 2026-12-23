@@ -45,7 +45,13 @@ import java.time.format.FormatStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun DeviceBackupScreen(store: DeviceBackupStore, onBack: () -> Unit) {
+internal fun DeviceBackupScreen(
+    store: DeviceBackupStore,
+    maxFridgeInStock: Int? = null,
+    maxPrivateRecipes: Int? = null,
+    onOpenCookPro: (() -> Unit)? = null,
+    onBack: () -> Unit,
+) {
     val resolver = LocalContext.current.applicationContext.contentResolver
     val backup = viewModel { DeviceBackupViewModel(store) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -102,6 +108,9 @@ internal fun DeviceBackupScreen(store: DeviceBackupStore, onBack: () -> Unit) {
                             color = if (backup.hasError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                         )
                     }
+                    if (backup.quotaBlocked && onOpenCookPro != null) {
+                        TextButton(onClick = onOpenCookPro) { Text("查看 Cook Pro") }
+                    }
                 }
             }
             backup.preview?.let { preview ->
@@ -148,7 +157,7 @@ internal fun DeviceBackupScreen(store: DeviceBackupStore, onBack: () -> Unit) {
             },
             dismissButton = { TextButton(onClick = backup::cancelRestore) { Text("取消") } },
             confirmButton = {
-                Button(onClick = { backup.confirmRestore(resolver) }) { Text("确认恢复") }
+                Button(onClick = { backup.confirmRestore(resolver, maxFridgeInStock, maxPrivateRecipes) }) { Text("确认恢复") }
             },
         )
     }

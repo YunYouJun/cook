@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,18 +20,22 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -43,16 +48,32 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
+import cn.yunyoujun.cook.BuildConfig
+import cn.yunyoujun.cook.data.local.AndroidDiagnosticsBuffer
 import cn.yunyoujun.cook.data.remote.AppFeedbackCategory
 import cn.yunyoujun.cook.data.remote.FeedbackClient
 import cn.yunyoujun.cook.data.remote.RecipeContributionDraft
+import cn.yunyoujun.cook.data.remote.SupportContactChannel
+import cn.yunyoujun.cook.data.remote.SupportFeedbackContact
+import cn.yunyoujun.cook.data.remote.SupportIssueAccess
+import cn.yunyoujun.cook.data.remote.SupportIssueClient
+import cn.yunyoujun.cook.data.remote.SupportIssueException
 import cn.yunyoujun.cook.platform.installedThroughGooglePlay
+import cn.yunyoujun.cook.ui.components.CookIcons
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.security.MessageDigest
@@ -72,6 +93,8 @@ internal enum class AppFeedbackPurpose(val title: String, val submitLabel: Strin
 @Composable
 internal fun HelpAndFeedbackScreen(
     weChatSupport: String?,
+    showAppIssue: Boolean = !BuildConfig.DEBUG,
+    onOpenAppIssue: () -> Unit = {},
     onOpenFeedback: () -> Unit,
     onOpenContribution: () -> Unit,
     onBack: () -> Unit,
@@ -92,27 +115,81 @@ internal fun HelpAndFeedbackScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Card(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
+            Card(
+                modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    SettingsNavRow("意见反馈", "反馈使用问题与功能建议", onOpenFeedback)
-                    HorizontalDivider()
-                    SettingsNavRow("菜谱投稿", "分享好菜和做法链接", onOpenContribution)
+                    if (showAppIssue) {
+                        SettingsNavRow(
+                            title = "应用故障",
+                            subtitle = "报告闪退、卡顿或其他使用问题",
+                            onClick = onOpenAppIssue,
+                            icon = CookIcons.Issue,
+                            iconTint = Color(0xFFD97706),
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    }
+                    SettingsNavRow(
+                        title = "意见反馈",
+                        subtitle = "反馈使用问题与功能建议",
+                        onClick = onOpenFeedback,
+                        icon = CookIcons.Chat,
+                        iconTint = MaterialTheme.colorScheme.primary,
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    SettingsNavRow(
+                        title = "菜谱投稿",
+                        subtitle = "分享好菜和做法链接",
+                        onClick = onOpenContribution,
+                        icon = CookIcons.Book,
+                        iconTint = Color(0xFF0284C7),
+                    )
                 }
             }
-            Card(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
+            Card(
+                modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                     weChatSupport?.let { url ->
-                        SettingsNavRow("微信客服", "通过微信联系云乐坊客服") { context.openExternalLink(url) }
-                        HorizontalDivider()
+                        SettingsNavRow(
+                            title = "微信客服",
+                            subtitle = "通过微信联系云乐坊客服",
+                            onClick = { context.openExternalLink(url) },
+                            icon = CookIcons.Chat,
+                            iconTint = Color(0xFF16A34A),
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                     }
-                    SettingsNavRow("支持中心", "查看帮助、在线反馈与工单") { context.openExternalLink(SUPPORT_HOME) }
-                    HorizontalDivider()
-                    SettingsNavRow("需求墙", "查看建议、投票与进度") { context.openExternalLink(COOK_REQUESTS) }
+                    SettingsNavRow(
+                        title = "支持中心",
+                        subtitle = "查看帮助、在线反馈与工单",
+                        onClick = { context.openExternalLink(SUPPORT_HOME) },
+                        icon = CookIcons.Help,
+                        iconTint = Color(0xFF7C3AED),
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    SettingsNavRow(
+                        title = "需求墙",
+                        subtitle = "查看建议、投票与进度",
+                        onClick = { context.openExternalLink(COOK_REQUESTS) },
+                        icon = CookIcons.Star,
+                        iconTint = Color(0xFFE11D48),
+                    )
                     if (hasPlayListing) {
-                        HorizontalDivider()
-                        SettingsNavRow("Google Play 评价", "分享你使用云食册的体验") {
-                            context.openExternalLink("https://play.google.com/store/apps/details?id=${context.packageName}")
-                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                        SettingsNavRow(
+                            title = "Google Play 评价",
+                            subtitle = "分享你使用云食册的体验",
+                            onClick = {
+                                context.openExternalLink("https://play.google.com/store/apps/details?id=${context.packageName}")
+                            },
+                            icon = CookIcons.Crown,
+                            iconTint = Color(0xFFD97706),
+                        )
                     }
                 }
             }
@@ -390,4 +467,352 @@ private fun Context.shareTicket(url: String) {
     val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url)
     runCatching { startActivity(Intent.createChooser(intent, "保存私密工单链接")) }
         .onFailure { Toast.makeText(this, "未找到可用的分享应用", Toast.LENGTH_SHORT).show() }
+}
+
+internal class AppIssueReportViewModel : ViewModel() {
+    var pendingRetryTicketId by mutableStateOf<String?>(null)
+    var pendingRetryAccess by mutableStateOf<SupportIssueAccess?>(null)
+    var pendingRetryPayload by mutableStateOf<String?>(null)
+
+    fun clearPendingRetry() {
+        pendingRetryTicketId = null
+        pendingRetryAccess = null
+        pendingRetryPayload = null
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun AppIssueReportScreen(
+    client: SupportIssueClient,
+    diagnosticsBuffer: AndroidDiagnosticsBuffer,
+    onOpenPrivacy: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    val focus = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    val reportVm: AppIssueReportViewModel = viewModel()
+    var description by rememberSaveable { mutableStateOf("") }
+    var contactChannel by rememberSaveable { mutableStateOf(SupportContactChannel.EMAIL) }
+    var contactValue by rememberSaveable { mutableStateOf("") }
+    var frozenDiagnosticsJson by rememberSaveable {
+        mutableStateOf(
+            diagnosticsBuffer.buildAttachmentJson(
+                version = BuildConfig.VERSION_NAME,
+                build = BuildConfig.VERSION_CODE.toString(),
+            ),
+        )
+    }
+    var hasReviewedDiagnostics by rememberSaveable { mutableStateOf(false) }
+    var includeDiagnostics by rememberSaveable { mutableStateOf(false) }
+    var previewDiagnostics by rememberSaveable { mutableStateOf(false) }
+    var sending by remember { mutableStateOf(false) }
+    var retryingDiagnostics by remember { mutableStateOf(false) }
+    var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var receiptId by rememberSaveable { mutableStateOf<String?>(null) }
+    var ticketUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    var diagnosticsNotice by rememberSaveable { mutableStateOf<String?>(null) }
+    var submissionFingerprint by rememberSaveable { mutableStateOf<String?>(null) }
+    var idempotencyKey by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val diagnosticsJson = frozenDiagnosticsJson
+    val cleanDesc = description.trim()
+    val cleanContact = contactValue.trim()
+    val sent = receiptId != null
+    val editable = !sending && !sent
+    val canSubmit = editable && cleanDesc.length in 5..4000
+
+    fun retryAttachDiagnostics() {
+        val tId = reportVm.pendingRetryTicketId ?: return
+        val access = reportVm.pendingRetryAccess ?: return
+        val payload = reportVm.pendingRetryPayload ?: return
+        if (retryingDiagnostics) return
+        retryingDiagnostics = true
+        diagnosticsNotice = null
+        scope.launch {
+            try {
+                client.attachDiagnostics(payload, tId, access)
+                reportVm.clearPendingRetry()
+                diagnosticsNotice = "已随工单附带脱敏诊断摘要。"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                diagnosticsNotice = "故障已提交，但诊断摘要暂未附带成功，可稍后重试。"
+            } finally {
+                retryingDiagnostics = false
+            }
+        }
+    }
+
+    fun submit() {
+        if (!canSubmit) return
+        focus.clearFocus()
+        val payloadToAttach = if (includeDiagnostics && hasReviewedDiagnostics) diagnosticsJson else null
+        if (payloadToAttach != null && !diagnosticsBuffer.isAttachmentFresh(payloadToAttach)) {
+            frozenDiagnosticsJson = null
+            hasReviewedDiagnostics = false
+            includeDiagnostics = false
+            previewDiagnostics = false
+            errorMessage = "诊断摘要已超过 15 分钟有效期，已取消附带勾选。请刷新预览后再提交，或直接提交故障。"
+            return
+        }
+        val contact = cleanContact.takeIf { it.isNotEmpty() }?.let {
+            SupportFeedbackContact(contactChannel, it)
+        }
+        val fp = issueFingerprint(cleanDesc, contactChannel.wireName, cleanContact)
+        val key = idempotencyKey?.takeIf { submissionFingerprint == fp }
+            ?: UUID.randomUUID().toString().replace("-", "")
+        submissionFingerprint = fp
+        idempotencyKey = key
+        errorMessage = null
+        diagnosticsNotice = null
+        sending = true
+        scope.launch {
+            try {
+                val access = client.connectGuest()
+                val receipt = client.submitIssue(
+                    description = cleanDesc,
+                    contact = contact,
+                    idempotencyKey = key,
+                    access = access,
+                )
+                receiptId = receipt.id
+                ticketUrl = receipt.ticketUrl
+                if (payloadToAttach != null && receipt.ticketId != null) {
+                    runCatching {
+                        client.attachDiagnostics(payloadToAttach, receipt.ticketId, access)
+                    }.onSuccess {
+                        reportVm.clearPendingRetry()
+                        diagnosticsNotice = "已随工单附带脱敏诊断摘要。"
+                    }.onFailure {
+                        reportVm.pendingRetryTicketId = receipt.ticketId
+                        reportVm.pendingRetryAccess = access
+                        reportVm.pendingRetryPayload = payloadToAttach
+                        diagnosticsNotice = "故障已提交，但诊断摘要暂未附带成功，可点击下方重试。"
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SupportIssueException) {
+                errorMessage = e.message
+            } catch (_: Exception) {
+                errorMessage = "暂时无法连接支持中心。内容已保留，可以重试。"
+            } finally {
+                sending = false
+            }
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.imePadding(),
+        topBar = {
+            TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                title = { Text("应用故障") },
+                navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
+            )
+        },
+    ) { inner ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(inner)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (sending) LinearProgressIndicator(Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { if (it.length <= 4000) description = it },
+                    enabled = editable,
+                    label = { Text("问题描述（5–4000 字）") },
+                    placeholder = { Text("请描述出现闪退、卡顿或异常的页面与操作步骤") },
+                    supportingText = { Text("${cleanDesc.length} / 4000") },
+                    minLines = 4,
+                    maxLines = 8,
+                    modifier = Modifier.fillMaxWidth().testTag("issue.description"),
+                )
+
+                Text("可选联系方式", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SupportContactChannel.entries.forEach { channel ->
+                        FilterChip(
+                            selected = contactChannel == channel,
+                            enabled = editable,
+                            onClick = { contactChannel = channel },
+                            label = { Text(channel.label) },
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = contactValue,
+                    onValueChange = { if (it.length <= 200) contactValue = it },
+                    enabled = editable,
+                    singleLine = true,
+                    label = { Text("填写${contactChannel.label}（可选）") },
+                    modifier = Modifier.fillMaxWidth().testTag("issue.contact"),
+                )
+
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("附带脱敏诊断摘要", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    when {
+                                        diagnosticsJson == null -> "最近 15 分钟内暂无可附带的故障事件。"
+                                        !hasReviewedDiagnostics -> "请先点击下方「预览将发送的摘要」核对内容，确认后方可勾选附带。"
+                                        else -> "仅发送已预览的这份快照（版本、构建号与白名单故障事件），不含菜谱内容、账号或完整堆栈。"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = includeDiagnostics && hasReviewedDiagnostics && diagnosticsJson != null,
+                                enabled = editable && hasReviewedDiagnostics && diagnosticsJson != null,
+                                onCheckedChange = { includeDiagnostics = it },
+                            )
+                        }
+                        if (diagnosticsJson != null) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = {
+                                    previewDiagnostics = !previewDiagnostics
+                                    if (previewDiagnostics) hasReviewedDiagnostics = true
+                                }) {
+                                    Text(if (previewDiagnostics) "收起摘要预览" else "预览将发送的摘要")
+                                }
+                                if (editable) {
+                                    TextButton(onClick = {
+                                        frozenDiagnosticsJson = diagnosticsBuffer.buildAttachmentJson(
+                                            version = BuildConfig.VERSION_NAME,
+                                            build = BuildConfig.VERSION_CODE.toString(),
+                                        )
+                                        hasReviewedDiagnostics = false
+                                        includeDiagnostics = false
+                                        previewDiagnostics = false
+                                    }) {
+                                        Text("刷新诊断摘要")
+                                    }
+                                }
+                            }
+                            if (previewDiagnostics) {
+                                Text(
+                                    diagnosticsJson,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                errorMessage?.let { msg ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                msg,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                            TextButton(onClick = { context.openExternalLink(PRIVATE_FEEDBACK) }) {
+                                Text("改用网页支持中心提交")
+                            }
+                        }
+                    }
+                }
+
+                if (sent) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("故障已收到", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text("反馈编号：${receiptId.orEmpty()}", style = MaterialTheme.typography.bodySmall)
+                            diagnosticsNotice?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (reportVm.pendingRetryTicketId != null && reportVm.pendingRetryAccess != null && reportVm.pendingRetryPayload != null) {
+                                OutlinedButton(
+                                    enabled = !retryingDiagnostics,
+                                    onClick = ::retryAttachDiagnostics,
+                                ) {
+                                    Text(if (retryingDiagnostics) "正在重试…" else "重试附带诊断摘要")
+                                }
+                            }
+                            ticketUrl?.let { url ->
+                                OutlinedButton(onClick = { context.openExternalLink(url) }) {
+                                    Text("查看私密工单与回复")
+                                }
+                                TextButton(onClick = { context.shareTicket(url) }) {
+                                    Text("保存私密工单链接")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Button(
+                    enabled = canSubmit,
+                    onClick = ::submit,
+                    modifier = Modifier.fillMaxWidth().testTag("issue.submit"),
+                ) {
+                    Text(if (sending) "正在提交…" else if (sent) "已提交" else "提交故障报告")
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onOpenPrivacy) { Text("隐私政策") }
+                    TextButton(onClick = { context.openExternalLink(SUPPORT_HOME) }) { Text("支持中心") }
+                }
+            }
+        }
+    }
+}
+
+private fun issueFingerprint(description: String, channel: String, contact: String): String {
+    val fields = "problem:$channel:${description.length}:$description|$contact"
+    return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(fields.toByteArray()))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AppIssueUnavailableScreen(onBack: () -> Unit) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                title = { Text("应用故障") },
+                navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
+            )
+        },
+    ) { inner ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(inner).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
+                Text(
+                    "测试构建不直连生产支持中心，请使用正式发布版或网页支持中心反馈故障。",
+                    modifier = Modifier.padding(16.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            OutlinedButton(onClick = onBack) { Text("返回") }
+        }
+    }
 }

@@ -3,8 +3,10 @@ package cn.yunyoujun.cook.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.text.format.DateFormat
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,7 +17,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,10 +32,12 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,6 +53,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -57,6 +68,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cn.yunyoujun.cook.AppContainer
 import cn.yunyoujun.cook.core.model.RecommendationMode
+import cn.yunyoujun.cook.data.local.AndroidKeystoreVault
 import cn.yunyoujun.cook.data.local.AppThemeMode
 import cn.yunyoujun.cook.data.local.SignalConsentState
 import cn.yunyoujun.cook.data.remote.YunlefunAccountWebHandoff
@@ -65,8 +77,12 @@ import cn.yunyoujun.cook.data.remote.DeviceLibraryCopyStatus
 import cn.yunyoujun.cook.data.remote.YunlefunSSO
 import cn.yunyoujun.cook.data.repository.CookCatalogSnapshot
 import cn.yunyoujun.cook.platform.canOpenYunlefunAuthorizationApp
+import cn.yunyoujun.cook.ui.components.CookIcons
+import cn.yunyoujun.cook.ui.components.SettingsIconBadge
 import cn.yunyoujun.cook.ui.state.AccountBrowserFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Date
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -76,6 +92,7 @@ fun SettingsTabScreen(
     container: AppContainer,
     onOpenAccountSync: () -> Unit = {},
     onOpenMembership: () -> Unit = {},
+    onOpenCookPro: () -> Unit = {},
     onOpenPrivateRecipes: () -> Unit,
     onOpenPersonalCatalog: () -> Unit,
     onOpenAiSettings: () -> Unit,
@@ -88,7 +105,22 @@ fun SettingsTabScreen(
 ) {
     val prefs by container.preferencesStore.state.collectAsState()
     val accountState by container.yunlefunSessionManager.state.collectAsState()
+    val proState by container.cookProStore.state.collectAsState()
+    val journal by container.cookingJournalStore.state.collectAsState()
+    val hasActiveMembership = accountState.entitlement?.isActiveAt() == true
+    val cardColors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    val cardShape = RoundedCornerShape(16.dp)
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
     var preference by rememberSaveable { mutableStateOf<CookingPreference?>(null) }
+    var hasLegacyDeepSeekKey by remember(container.vault, container.onlineAiEnabled) { mutableStateOf(false) }
+    LaunchedEffect(container.vault, container.onlineAiEnabled) {
+        if (!container.onlineAiEnabled) {
+            hasLegacyDeepSeekKey = withContext(Dispatchers.IO) {
+                runCatching { container.vault.readSecret(AndroidKeystoreVault.KEY_DEEPSEEK_API_KEY) != null }
+                    .getOrDefault(false)
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -96,11 +128,104 @@ fun SettingsTabScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("设置与我的", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "设置与我的",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { heading() },
+            )
         }
 
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            SettingsSectionLabel("账号与权益")
+            Card(modifier = Modifier.fillMaxWidth(), shape = cardShape, colors = cardColors) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                    val accountSubtitle = if (accountState.credential != null) {
+                        val name = accountState.account?.displayName ?: "已登录"
+                        val library = if (accountState.syncEnabled) "已开启跨端同步" else "仅本机记录"
+                        "$name · $library"
+                    } else {
+                        "云乐坊账号登录 · 显式云同步 · 会员权益读取"
+                    }
+                    SettingsNavRow(
+                        title = "云乐坊账号与跨端同步",
+                        subtitle = accountSubtitle,
+                        onClick = onOpenAccountSync,
+                        icon = CookIcons.Person,
+                        iconTint = Color(0xFF2563EB),
+                        trailingBadge = if (accountState.credential != null) "已登录" else null,
+                    )
+                    if (container.proStoreEnabled) {
+                        HorizontalDivider(color = dividerColor)
+                        SettingsNavRow(
+                            title = "Cook Pro 永久买断",
+                            subtitle = if (proState.hasProLifetime) "已买断，永久解锁全部本机权益" else "无限冰箱、私房菜与 3D 展柜",
+                            icon = CookIcons.Crown,
+                            iconTint = Color(0xFFD97706),
+                            trailingBadge = if (proState.hasProLifetime) "已买断" else null,
+                            onClick = onOpenCookPro,
+                        )
+                    }
+                    HorizontalDivider(color = dividerColor)
+                    SettingsNavRow(
+                        title = "云乐坊会员",
+                        subtitle = "查看和核对会员权益",
+                        icon = CookIcons.Star,
+                        iconTint = Color(0xFFD97706),
+                        trailingBadge = if (hasActiveMembership) "生效中" else null,
+                        onClick = onOpenMembership,
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsSectionLabel("我的厨房")
+            Card(modifier = Modifier.fillMaxWidth(), shape = cardShape, colors = cardColors) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                    val journalSubtitle = when {
+                        container.cookingJournalStore.loadFailed -> "暂时无法读取"
+                        journal.cooked.isEmpty() && journal.learned.isEmpty() -> "回看做过和学会的菜"
+                        else -> "学会 ${journal.learned.size} 道 · 做过 ${journal.cooked.size} 次"
+                    }
+                    SettingsNavRow(
+                        title = "做菜足迹",
+                        subtitle = journalSubtitle,
+                        onClick = onOpenCookingJournal,
+                        icon = CookIcons.Footprint,
+                        iconTint = MaterialTheme.colorScheme.primary,
+                    )
+                    HorizontalDivider(color = dividerColor)
+                    SettingsNavRow(
+                        title = "我的私房菜",
+                        subtitle = "自建做法与 JSON 备份",
+                        onClick = onOpenPrivateRecipes,
+                        icon = CookIcons.Book,
+                        iconTint = Color(0xFFD97706),
+                    )
+                    HorizontalDivider(color = dividerColor)
+                    SettingsNavRow(
+                        title = "个人食材与厨具词典",
+                        subtitle = "增删自定义与隐藏内置",
+                        onClick = onOpenPersonalCatalog,
+                        icon = CookIcons.Catalog,
+                        iconTint = Color(0xFF16A34A),
+                    )
+                    HorizontalDivider(color = dividerColor)
+                    SettingsNavRow(
+                        title = "本机备份与换机",
+                        subtitle = "保存本机数据或从文件分项恢复",
+                        onClick = onOpenDeviceBackup,
+                        icon = CookIcons.Backup,
+                        iconTint = Color(0xFF0284C7),
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsSectionLabel("偏好与外观")
+            Card(modifier = Modifier.fillMaxWidth(), shape = cardShape, colors = cardColors) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("外观主题", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -113,7 +238,7 @@ fun SettingsTabScreen(
                         }
                     }
 
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = dividerColor)
                     Text("默认选菜匹配模式", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(
@@ -145,15 +270,59 @@ fun SettingsTabScreen(
         }
 
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            Card(modifier = Modifier.fillMaxWidth(), shape = cardShape, colors = cardColors) {
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
                     CookingPreferenceRows(prefs, onOpen = { preference = it })
                 }
             }
         }
 
+        item { FridgeReminderControls(container.preferencesStore) }
+
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
+            SettingsSectionLabel("设置与数据")
+            Card(modifier = Modifier.fillMaxWidth(), shape = cardShape, colors = cardColors) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                    if (container.onlineAiEnabled) {
+                        SettingsNavRow(
+                            title = "AI 辅助与 DeepSeek Key",
+                            subtitle = prefs.aiProviderMode.title,
+                            onClick = onOpenAiSettings,
+                            icon = CookIcons.Sparkles,
+                            iconTint = Color(0xFF7C3AED),
+                        )
+                        HorizontalDivider(color = dividerColor)
+                    } else if (hasLegacyDeepSeekKey) {
+                        SettingsNavRow(
+                            title = "已保存的 DeepSeek Key",
+                            subtitle = "当前构建未启用联网 AI，点此清理旧凭据",
+                            onClick = onOpenAiSettings,
+                            icon = CookIcons.Sparkles,
+                            iconTint = Color(0xFF7C3AED),
+                        )
+                        HorizontalDivider(color = dividerColor)
+                    }
+                    SettingsNavRow(
+                        title = "内置菜谱数据说明",
+                        subtitle = "${snapshot.data.meta.total} 道菜 · ${snapshot.data.meta.dataVersion}",
+                        onClick = onOpenRecipeData,
+                        icon = CookIcons.Database,
+                        iconTint = Color(0xFF0284C7),
+                    )
+                    HorizontalDivider(color = dividerColor)
+                    SettingsNavRow(
+                        title = "隐私政策",
+                        subtitle = "本机数据、可选服务与隐私选择",
+                        onClick = onOpenPrivacy,
+                        icon = CookIcons.Shield,
+                        iconTint = Color(0xFF2563EB),
+                    )
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth(), shape = cardShape, colors = cardColors) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -177,45 +346,25 @@ fun SettingsTabScreen(
             }
         }
 
-        item { FridgeReminderControls(container.preferencesStore) }
-
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                    val journal by container.cookingJournalStore.state.collectAsState()
-                    val journalSubtitle = when {
-                        container.cookingJournalStore.loadFailed -> "暂时无法读取"
-                        journal.cooked.isEmpty() && journal.learned.isEmpty() -> "回看做过和学会的菜"
-                        else -> "学会 ${journal.learned.size} 道 · 做过 ${journal.cooked.size} 次"
-                    }
-                    val accountSubtitle = if (accountState.credential != null) {
-                        val name = accountState.account?.displayName ?: "已登录"
-                        val library = if (accountState.syncEnabled) "已开启跨端同步" else "仅本机记录"
-                        "$name · $library"
-                    } else {
-                        "SSO v3 登录 · 显式云同步 · 会员权益读取"
-                    }
-                    SettingsNavRow("云乐坊账号与跨端同步", accountSubtitle, onOpenAccountSync)
-                    HorizontalDivider()
-                    SettingsNavRow("云乐坊会员", "查看和核对会员权益", onOpenMembership)
-                    HorizontalDivider()
-                    SettingsNavRow("AI 辅助与 DeepSeek Key", prefs.aiProviderMode.title, onOpenAiSettings)
-                    HorizontalDivider()
-                    SettingsNavRow("做菜足迹", journalSubtitle, onOpenCookingJournal)
-                    HorizontalDivider()
-                    SettingsNavRow("本机备份与换机", "保存本机数据或从文件分项恢复", onOpenDeviceBackup)
-                    HorizontalDivider()
-                    SettingsNavRow("我的私房菜", "自建做法与 JSON 备份", onOpenPrivateRecipes)
-                    HorizontalDivider()
-                    SettingsNavRow("个人食材与厨具词典", "增删自定义与隐藏内置", onOpenPersonalCatalog)
-                    HorizontalDivider()
-                    SettingsNavRow("帮助与反馈", "意见反馈、菜谱投稿与支持中心", onOpenHelp)
-                    HorizontalDivider()
-                    SettingsNavRow("内置菜谱数据说明", "${snapshot.data.meta.total} 道菜 · ${snapshot.data.meta.dataVersion}", onOpenRecipeData)
-                    HorizontalDivider()
-                    SettingsNavRow("隐私政策", "本机数据、可选服务与隐私选择", onOpenPrivacy)
-                    HorizontalDivider()
-                    SettingsNavRow("关于云食册", "版本、更新日志与项目链接", onOpenAbout)
+            SettingsSectionLabel("帮助与关于")
+            Card(modifier = Modifier.fillMaxWidth(), shape = cardShape, colors = cardColors) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                    SettingsNavRow(
+                        title = "帮助与反馈",
+                        subtitle = "应用故障、意见反馈与菜谱投稿",
+                        onClick = onOpenHelp,
+                        icon = CookIcons.Help,
+                        iconTint = Color(0xFF7C3AED),
+                    )
+                    HorizontalDivider(color = dividerColor)
+                    SettingsNavRow(
+                        title = "关于云食册",
+                        subtitle = "版本、更新日志与项目链接",
+                        onClick = onOpenAbout,
+                        icon = CookIcons.Info,
+                        iconTint = Color(0xFF64748B),
+                    )
                 }
             }
         }
@@ -239,9 +388,24 @@ fun SettingsTabScreen(
 }
 
 @Composable
+internal fun SettingsSectionLabel(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .padding(start = 6.dp, bottom = 6.dp)
+            .semantics { heading() },
+    )
+}
+
+@Composable
 internal fun SettingsNavRow(
     title: String,
     subtitle: String,
+    icon: ImageVector? = null,
+    iconTint: Color = MaterialTheme.colorScheme.primary,
+    trailingBadge: String? = null,
     onClick: () -> Unit,
 ) {
     Row(
@@ -249,14 +413,35 @@ internal fun SettingsNavRow(
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(vertical = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (icon != null) {
+            SettingsIconBadge(icon = icon, tint = iconTint)
+        }
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (trailingBadge != null) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                Text(
+                    text = trailingBadge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
+        Icon(
+            imageVector = CookIcons.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
@@ -429,7 +614,7 @@ internal fun AccountAndSyncScreen(
                             value = manualCallbackUrl,
                             onValueChange = { manualCallbackUrl = it },
                             enabled = !browserBusy,
-                            label = { Text("若未自动跳回 App，可粘贴回调完整链接 (#ylf_sso=...)") },
+                            label = { Text("若未自动跳回 App，可粘贴浏览器回调完整链接") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -441,23 +626,45 @@ internal fun AccountAndSyncScreen(
                         }
                         if (browserBusy) Text("正在处理登录…")
                     } else {
-                        Text(
-                            text = "当前账号：${state.account?.displayName ?: state.credential?.subject ?: "已授权"}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        state.entitlement?.let { ent ->
-                            Text(
-                                text = if (ent.isActiveAt()) {
-                                    ent.expiresAtEpochMs?.let {
-                                        "云乐坊会员 · 有效期至 ${java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate()}"
-                                    } ?: "云乐坊会员：有效"
-                                } else {
-                                    "云乐坊会员：未开通或已到期"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (ent.isActiveAt()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        val displayName = state.account?.displayName ?: state.credential?.subject ?: "已授权"
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = displayName.firstOrNull()?.uppercaseChar()?.toString() ?: "云",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "当前账号：$displayName",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                state.entitlement?.let { ent ->
+                                    Text(
+                                        text = if (ent.isActiveAt()) {
+                                            ent.expiresAtEpochMs?.let {
+                                                "云乐坊会员 · 有效期至 ${java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate()}"
+                                            } ?: "云乐坊会员：有效"
+                                        } else {
+                                            "云乐坊会员：未开通或已到期"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (ent.isActiveAt()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                         state.profileRefreshError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -626,7 +833,7 @@ internal fun AccountAndSyncScreen(
                     }
                 }
             }
-            SettingsNavRow("导入与导出", "在设备间迁移收藏和浏览历史", onOpenLibraryTransfer)
+            SettingsNavRow("导入与导出", "在设备间迁移收藏和浏览历史", onClick = onOpenLibraryTransfer)
         }
     }
 

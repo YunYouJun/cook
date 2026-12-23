@@ -34,6 +34,8 @@ internal class DeviceBackupViewModel(private val store: DeviceBackupStore) : Vie
         private set
     var hasError by mutableStateOf(false)
         private set
+    var quotaBlocked by mutableStateOf(false)
+        private set
     val busy: Boolean get() = working || pendingAction != null
 
     fun chooseFile(action: FileAction, launch: () -> Unit) {
@@ -41,6 +43,7 @@ internal class DeviceBackupViewModel(private val store: DeviceBackupStore) : Vie
         pendingAction = action
         status = null
         hasError = false
+        quotaBlocked = false
         try {
             launch()
         } catch (_: Exception) {
@@ -95,16 +98,29 @@ internal class DeviceBackupViewModel(private val store: DeviceBackupStore) : Vie
 
     fun cancelRestore() { confirming = null }
 
-    fun confirmRestore(resolver: ContentResolver) {
+    fun confirmRestore(
+        resolver: ContentResolver,
+        maxFridgeInStock: Int? = null,
+        maxPrivateRecipes: Int? = null,
+    ) {
         if (busy) return
         val section = confirming ?: return
         val (uri, preview) = selected ?: return
         confirming = null
         transfer("无法恢复${section.title}，请检查文件、数据容量和可用空间。") {
             if (section == DeviceBackupSection.PRIVATE_RECIPES && preview.videos.isNotEmpty()) {
-                store.restorePrivateRecipesWithVideos(preview) { requireNotNull(resolver.openInputStream(uri)) }
+                store.restorePrivateRecipesWithVideos(
+                    preview = preview,
+                    open = { requireNotNull(resolver.openInputStream(uri)) },
+                    maxPrivateRecipes = maxPrivateRecipes,
+                )
             } else {
-                store.restore(preview.document, section)
+                store.restore(
+                    document = preview.document,
+                    section = section,
+                    maxFridgeInStock = maxFridgeInStock,
+                    maxPrivateRecipes = maxPrivateRecipes,
+                )
             }
             restored = restored + section
             "已恢复${section.title}。"
@@ -116,11 +132,15 @@ internal class DeviceBackupViewModel(private val store: DeviceBackupStore) : Vie
         working = true
         status = null
         hasError = false
+        quotaBlocked = false
         viewModelScope.launch {
             try {
                 status = operation()
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (quota: DeviceBackupStore.BackupQuotaExceeded) {
+                quotaBlocked = true
+                showFailure(quota.message ?: failure)
             } catch (_: Exception) {
                 showFailure(failure)
             } finally {

@@ -605,9 +605,13 @@ class UiAndPlatformContractsTest {
             .performTextInput("鸡蛋和西葫芦，不要辣")
         composeRule.onNodeWithText("预览条件").performClick()
         composeRule.onNodeWithContentDescription("移除食材西葫芦").performScrollTo().performClick()
-        composeRule.onNodeWithText("AI 设置").performClick()
-        composeRule.onNodeWithText("AI 辅助设置").assertIsDisplayed()
-        composeRule.onNodeWithText("返回").performClick()
+        if (BuildConfig.COOK_ONLINE_AI_ENABLED) {
+            composeRule.onNodeWithText("AI 设置").performClick()
+            composeRule.onNodeWithText("AI 辅助设置").assertIsDisplayed()
+            composeRule.onNodeWithText("返回").performClick()
+        } else {
+            composeRule.onNodeWithText("AI 设置").assertDoesNotExist()
+        }
         composeRule.onNodeWithContentDescription("移除食材西葫芦").assertDoesNotExist()
         assertEquals(initialConditions, controller.conditions.value)
         assertTrue(prefs.current.recentSearches.isEmpty())
@@ -1610,10 +1614,18 @@ class UiAndPlatformContractsTest {
         composeRule.onAllNodesWithText("原文核对")[0].performScrollTo().performClick()
         composeRule.onNodeWithText("第 1 步 · 分步指导").assertIsDisplayed()
         composeRule.onNodeWithText("讲解这一步").assertDoesNotExist()
-        composeRule.onNodeWithText("AI 设置").performClick()
-        composeRule.runOnIdle {
-            assertTrue(openedSettings)
-            assertEquals(initial, app.container.workbenchStore.entry(recipe.id))
+        if (BuildConfig.COOK_ONLINE_AI_ENABLED) {
+            composeRule.onNodeWithText("AI 设置").performClick()
+            composeRule.runOnIdle {
+                assertTrue(openedSettings)
+                assertEquals(initial, app.container.workbenchStore.entry(recipe.id))
+            }
+        } else {
+            composeRule.onNodeWithText("AI 设置").assertDoesNotExist()
+            composeRule.runOnIdle {
+                assertEquals(false, openedSettings)
+                assertEquals(initial, app.container.workbenchStore.entry(recipe.id))
+            }
         }
     }
 

@@ -591,6 +591,7 @@ fun KitchenWorkbenchScreen(
     val presentation = remember(recipeText) { recipeText?.let(::RecipePresentation) }
     val workbenchMap by container.workbenchStore.state.collectAsState()
     val prefs by container.preferencesStore.state.collectAsState()
+    val effectiveAiMode = if (container.onlineAiEnabled) prefs.aiProviderMode else AiProviderMode.DISABLED
     val entry = workbenchMap.entries[recipeId] ?: cn.yunyoujun.cook.data.local.RecipeWorkbenchEntry(recipeId = recipeId)
 
     val guidance: KitchenStepGuidanceModel = viewModel()
@@ -775,7 +776,7 @@ fun KitchenWorkbenchScreen(
                             onCheckedChange = {
                                 container.workbenchStore.toggleAndFindNextStep(recipeId, step, steps)?.let(locate)
                             },
-                            guidanceLabel = if (prefs.aiProviderMode == AiProviderMode.DISABLED) "原文核对" else "AI 讲解这一步",
+                            guidanceLabel = if (effectiveAiMode == AiProviderMode.DISABLED) "原文核对" else "AI 讲解这一步",
                             onGuidance = { guidance.open(step.id) },
                         )
                     }
@@ -854,7 +855,8 @@ fun KitchenWorkbenchScreen(
             stepNumber = guidanceStep.number,
             stepCompleted = guidanceStep.id in entry.checkedSteps,
             servings = entry.servings,
-            provider = prefs.aiProviderMode,
+            provider = effectiveAiMode,
+            onlineAiEnabled = container.onlineAiEnabled,
             onOpenAiSettings = onOpenAiSettings,
             onOpenAccount = onOpenAccount,
             onOpenMembership = onOpenMembership,

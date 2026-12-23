@@ -87,3 +87,16 @@ jobs:
           enabled_manifest=$("$aapt2" dump xmltree --file AndroidManifest.xml "$apk")
           [[ "$enabled_manifest" == *"fun.yunle.cook.debug.wxapi.WXEntryActivity"* ]]
           [[ "$enabled_manifest" == *'"com.tencent.mm"'* ]]
+      - name: Verify direct distribution updater isolation
+        working-directory: apps/android
+        run: |
+          aapt2="$ANDROID_HOME/build-tools/37.0.0/aapt2"
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          play_manifest=$("$aapt2" dump xmltree --file AndroidManifest.xml "$apk")
+          [[ "$play_manifest" != *"android.permission.REQUEST_INSTALL_PACKAGES"* ]]
+          [[ "$play_manifest" != *".app-updates"* ]]
+          rm -rf app/build/kspCaches app/build/generated/ksp/debug
+          ./gradlew :app:testDebugUnitTest --tests cn.yunyoujun.cook.AppUpdateDistributionTest :app:assembleDebug -Pcook.distribution=direct --no-daemon
+          direct_manifest=$("$aapt2" dump xmltree --file AndroidManifest.xml "$apk")
+          [[ "$direct_manifest" == *"android.permission.REQUEST_INSTALL_PACKAGES"* ]]
+          [[ "$direct_manifest" == *"fun.yunle.cook.debug.app-updates"* ]]

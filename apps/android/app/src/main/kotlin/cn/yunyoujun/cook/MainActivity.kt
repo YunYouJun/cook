@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import cn.yunyoujun.cook.core.pro.CookEntitlementPolicy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -54,19 +56,26 @@ import cn.yunyoujun.cook.data.remote.MembershipWebsiteReturn
 import cn.yunyoujun.cook.data.remote.YunlefunAccountWebHandoff
 import cn.yunyoujun.cook.data.remote.YunlefunSSO
 import cn.yunyoujun.cook.data.repository.CatalogLoadState
+import cn.yunyoujun.cook.platform.AppUpdateAboutSection
+import cn.yunyoujun.cook.platform.AppUpdateDialogHost
 import cn.yunyoujun.cook.platform.FridgeDailyReminderScheduler
 import cn.yunyoujun.cook.platform.KitchenNotificationHelper
 import cn.yunyoujun.cook.platform.RecipeShareLinks
 import cn.yunyoujun.cook.platform.browserLinkIntent
 import cn.yunyoujun.cook.platform.openYunlefunAuthorizationApp
 import cn.yunyoujun.cook.platform.validatedNetworkChanges
+import cn.yunyoujun.cook.ui.components.CookIcons
 import cn.yunyoujun.cook.ui.navigation.CookNavKey
 import cn.yunyoujun.cook.ui.screens.AboutSettingsScreen
 import cn.yunyoujun.cook.ui.screens.AccountAndSyncScreen
 import cn.yunyoujun.cook.ui.screens.WeChatSignupScreen
 import cn.yunyoujun.cook.ui.screens.AiSettingsScreen
+import cn.yunyoujun.cook.ui.screens.OnlineAiUnavailableScreen
 import cn.yunyoujun.cook.ui.screens.AppFeedbackPurpose
 import cn.yunyoujun.cook.ui.screens.AppFeedbackScreen
+import cn.yunyoujun.cook.ui.screens.AppIssueReportScreen
+import cn.yunyoujun.cook.ui.screens.AppIssueUnavailableScreen
+import cn.yunyoujun.cook.ui.screens.CookProPaywallScreen
 import cn.yunyoujun.cook.ui.screens.CookTabScreen
 import cn.yunyoujun.cook.ui.screens.CookingJournalScreen
 import cn.yunyoujun.cook.ui.screens.DeviceBackupScreen
@@ -112,6 +121,9 @@ class MainActivity : ComponentActivity() {
         rememberMembershipWebsiteReturn(container)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                if (container.proStoreEnabled) {
+                    launch { container.cookProStore.reconcileOnForeground() }
+                }
                 returningFromMembershipWebsite?.let { returned ->
                     returningFromMembershipWebsite = null
                     launch {
@@ -205,6 +217,7 @@ class MainActivity : ComponentActivity() {
         container.yunlefunSessionManager.requestForegroundProfileRefresh()
         container.weChatAuthorization.onForeground()
         container.playMembership?.onForeground()
+        container.appUpdateController?.onHostResumed(this)
         cn.yunyoujun.cook.platform.KitchenTimerScheduler.reschedulePersistedTimers(this)
         FridgeDailyReminderScheduler.reschedule(this)
     }
@@ -258,15 +271,16 @@ class MainActivity : ComponentActivity() {
 private data class TabItem(
     val key: CookNavKey,
     val label: String,
-    val badge: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
 )
 
-private val TopTabs = listOf(
-    TabItem(CookNavKey.CookTab, "找菜", "🍳"),
-    TabItem(CookNavKey.FridgeTab, "冰箱", "🧊"),
-    TabItem(CookNavKey.LibraryTab, "菜谱", "📖"),
-    TabItem(CookNavKey.SettingsTab, "我的", "👤"),
-)
+private val TopTabs: List<TabItem>
+    get() = listOf(
+        TabItem(CookNavKey.CookTab, "找菜", CookIcons.Pan),
+        TabItem(CookNavKey.FridgeTab, "冰箱", CookIcons.Fridge),
+        TabItem(CookNavKey.LibraryTab, "菜谱", CookIcons.Book),
+        TabItem(CookNavKey.SettingsTab, "我的", CookIcons.Person),
+    )
 
 private val TopTabKeys: Set<CookNavKey> = TopTabs.map { it.key }.toSet()
 
@@ -401,6 +415,12 @@ private fun CookAppShell(
         container.catalogRepository.loadIfNeeded()
     }
 
+    LaunchedEffect(container.appUpdateController) {
+        container.appUpdateController?.scheduleAutomaticCheckIfDue()
+    }
+
+    AppUpdateDialogHost(container.appUpdateController)
+
     LaunchedEffect(loadState) {
         val ready = loadState as? CatalogLoadState.Ready ?: return@LaunchedEffect
         container.preferencesStore.ensureDefaultPantry(ready.snapshot.data.pantry.defaults)
@@ -463,7 +483,7 @@ private fun CookAppShell(
                                             backStack.add(tab.key)
                                         }
                                     },
-                                    icon = { Text(tab.badge) },
+                                    icon = { Icon(tab.icon, contentDescription = null) },
                                     label = { Text(tab.label) },
                                 )
                             }
@@ -504,6 +524,7 @@ private fun CookAppShell(
                                     onChooseGalleryPhoto = onChooseFridgePhoto,
                                     onOpenAccount = { pushRoute(CookNavKey.AccountAndSyncScreen) },
                                     onOpenMembership = { pushRoute(CookNavKey.Membership) },
+                                    onOpenCookPro = { pushRoute(CookNavKey.CookPro) },
                                     onOpenPrivacy = { pushRoute(CookNavKey.PrivacySettingsScreen) },
                                     onCookWithIngredients = { ingredients ->
                                         val normalized = snapshot.data.normalizer.unique(ingredients)
@@ -532,6 +553,7 @@ private fun CookAppShell(
                                 container = container,
                                 onOpenAccountSync = { pushRoute(CookNavKey.AccountAndSyncScreen) },
                                 onOpenMembership = { pushRoute(CookNavKey.Membership) },
+                                onOpenCookPro = { pushRoute(CookNavKey.CookPro) },
                                 onOpenPrivateRecipes = { pushRoute(CookNavKey.PrivateRecipesScreen()) },
                                 onOpenPersonalCatalog = { pushRoute(CookNavKey.PersonalCatalogScreen) },
                                 onOpenAiSettings = { pushRoute(CookNavKey.AiSettingsScreen) },
@@ -586,10 +608,14 @@ private fun CookAppShell(
                                 onBack = { popRoute(route) },
                                 targetId = route.targetId,
                                 onOpenJournal = { resumeOrOpen(CookNavKey.CookingJournal(it)) },
+                                onOpenCookPro = { pushRoute(CookNavKey.CookPro) },
                             )
                         }
                         entry<CookNavKey.CookingJournal> { route ->
                             val privateRecipes by container.privateRecipesStore.state.collectAsState()
+                            val accountState by container.yunlefunSessionManager.state.collectAsState()
+                            val proState by container.cookProStore.state.collectAsState()
+                            val hasProAccess = proState.hasProAccess(accountState.entitlement?.isActiveAt() == true)
                             val privateTitles = remember(privateRecipes.recipes) {
                                 privateRecipes.recipes.associate { it.customId to it.name }
                             }
@@ -603,6 +629,9 @@ private fun CookAppShell(
                                         is JournalRecipeId.Personal -> privateTitles[id.customId]
                                     }
                                 },
+                                proStoreEnabled = container.proStoreEnabled,
+                                hasProAccess = hasProAccess,
+                                onOpenCookPro = { pushRoute(CookNavKey.CookPro) },
                                 onBack = { popRoute(route) },
                                 onOpenRecipe = { id ->
                                     resumeOrOpen(when (id) {
@@ -613,8 +642,20 @@ private fun CookAppShell(
                             )
                         }
                         entry<CookNavKey.DeviceBackup> {
+                            val accountState by container.yunlefunSessionManager.state.collectAsState()
+                            val proState by container.cookProStore.state.collectAsState()
+                            val hasProAccess = proState.hasProAccess(accountState.entitlement?.isActiveAt() == true)
                             DeviceBackupScreen(
                                 store = container.deviceBackupStore,
+                                maxFridgeInStock = if (container.proStoreEnabled && !hasProAccess) {
+                                    CookEntitlementPolicy.FREE_FRIDGE_IN_STOCK_LIMIT
+                                } else null,
+                                maxPrivateRecipes = if (container.proStoreEnabled && !hasProAccess) {
+                                    CookEntitlementPolicy.FREE_PRIVATE_RECIPE_LIMIT
+                                } else null,
+                                onOpenCookPro = if (container.proStoreEnabled) {
+                                    { pushRoute(CookNavKey.CookPro) }
+                                } else null,
                                 onBack = { popRoute(CookNavKey.DeviceBackup) },
                             )
                         }
@@ -628,10 +669,26 @@ private fun CookAppShell(
                         entry<CookNavKey.HelpScreen> {
                             HelpAndFeedbackScreen(
                                 weChatSupport = snapshot.links.wecomKf,
+                                showAppIssue = container.supportIssueClient.enabled,
+                                onOpenAppIssue = { pushRoute(CookNavKey.AppIssueScreen) },
                                 onOpenFeedback = { pushRoute(CookNavKey.AppFeedbackScreen) },
                                 onOpenContribution = { pushRoute(CookNavKey.RecipeContributionScreen) },
                                 onBack = { popRoute(CookNavKey.HelpScreen) },
                             )
+                        }
+                        entry<CookNavKey.AppIssueScreen> {
+                            if (container.supportIssueClient.enabled) {
+                                AppIssueReportScreen(
+                                    client = container.supportIssueClient,
+                                    diagnosticsBuffer = container.diagnosticsBuffer,
+                                    onOpenPrivacy = { pushRoute(CookNavKey.PrivacySettingsScreen) },
+                                    onBack = { popRoute(CookNavKey.AppIssueScreen) },
+                                )
+                            } else {
+                                AppIssueUnavailableScreen(
+                                    onBack = { popRoute(CookNavKey.AppIssueScreen) },
+                                )
+                            }
                         }
                         entry<CookNavKey.AppFeedbackScreen> {
                             AppFeedbackScreen(
@@ -652,11 +709,19 @@ private fun CookAppShell(
                             )
                         }
                         entry<CookNavKey.AiSettingsScreen> {
-                            AiSettingsScreen(
-                                container = container,
-                                onBack = { popRoute(CookNavKey.AiSettingsScreen) },
-                                onOpenAccount = { pushRoute(CookNavKey.AccountAndSyncScreen) },
-                            )
+                            if (container.onlineAiEnabled) {
+                                AiSettingsScreen(
+                                    container = container,
+                                    onBack = { popRoute(CookNavKey.AiSettingsScreen) },
+                                    onOpenAccount = { pushRoute(CookNavKey.AccountAndSyncScreen) },
+                                )
+                            } else {
+                                OnlineAiUnavailableScreen(
+                                    onBack = { popRoute(CookNavKey.AiSettingsScreen) },
+                                    vault = container.vault,
+                                    preferences = container.preferencesStore,
+                                )
+                            }
                         }
                         entry<CookNavKey.RecipeDataSettingsScreen> {
                             RecipeDataSettingsScreen(
@@ -682,6 +747,7 @@ private fun CookAppShell(
                                 snapshot = snapshot,
                                 onOpenRecipeData = { pushRoute(CookNavKey.RecipeDataSettingsScreen) },
                                 onBack = { popRoute(CookNavKey.About) },
+                                appUpdateController = container.appUpdateController,
                             )
                         }
                         entry<CookNavKey.AccountAndSyncScreen> {
@@ -707,6 +773,16 @@ private fun CookAppShell(
                                 playMembership = container.playMembership,
                                 onBack = { popRoute(CookNavKey.Membership) },
                                 onOpenAccount = { resumeOrOpen(CookNavKey.AccountAndSyncScreen) },
+                                onOpenPrivacy = { pushRoute(CookNavKey.PrivacySettingsScreen) },
+                                onOpenTerms = { pushRoute(CookNavKey.TermsScreen) },
+                            )
+                        }
+                        entry<CookNavKey.CookPro> {
+                            val accountState by container.yunlefunSessionManager.state.collectAsState()
+                            CookProPaywallScreen(
+                                store = container.cookProStore,
+                                hasActiveMembership = accountState.entitlement?.isActiveAt() == true,
+                                onBack = { popRoute(CookNavKey.CookPro) },
                                 onOpenPrivacy = { pushRoute(CookNavKey.PrivacySettingsScreen) },
                                 onOpenTerms = { pushRoute(CookNavKey.TermsScreen) },
                             )

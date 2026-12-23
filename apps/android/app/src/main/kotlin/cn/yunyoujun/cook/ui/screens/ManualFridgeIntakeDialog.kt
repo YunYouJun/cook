@@ -71,7 +71,7 @@ internal fun ManualFridgeIntakeDialog(
     automaticCategory: (String) -> String,
     onCreateCategory: (String) -> FridgeCategory,
     onDismiss: () -> Unit,
-    onSave: (List<FridgeBatchItem>) -> Unit,
+    onSave: (List<FridgeBatchItem>) -> Boolean,
 ) {
     val normalizer = snapshot.data.normalizer
     val shelfLife = snapshot.data.shelfLife
@@ -278,10 +278,14 @@ internal fun ManualFridgeIntakeDialog(
                                 dateKind = estimate.kind,
                             )
                         }
-                        runCatching { onSave(items) }.onFailure {
-                            saving = false
-                            saveError = true
-                        }
+                        runCatching { onSave(items) }
+                            .onSuccess { saved ->
+                                if (!saved) saving = false
+                            }
+                            .onFailure {
+                                saving = false
+                                saveError = true
+                            }
                     },
                 ) { Text(if (selections.isEmpty()) "放入" else "放入（${selections.size} 样）") }
             }

@@ -1,6 +1,14 @@
 # 云食册 Android
 
-原生 Android 预览版。 `:app` 使用 Kotlin、Jetpack Compose、Navigation 3 和 Room，`:core` 是纯 Kotlin/JVM 模块，和 Web、iOS 共用菜谱数据与测试样例。
+原生 Android 客户端（`2.0.1` / `versionCode = 3`）。`:app` 使用 Kotlin、Jetpack Compose、Navigation 3 和 Room，`:core` 是纯 Kotlin/JVM 模块，和 Web、iOS 共用菜谱数据与测试样例。
+
+常用构建开关：
+
+- `-Pcook.online.ai=on|off`：统一控制联网智能找菜、AI 分步指导与冰箱批量识图。Debug 默认开启，Release 默认关闭以满足国内应用商店合规要求。
+- `-Pcook.pro.store=on|off`：控制无登录的 Cook Pro 永久买断与免费额度守卫（冰箱 12 份、私房菜 3 道、特色展柜 1 道）。默认关闭；开启后仅限制新增超出部分，既有数据永不删除或锁定。
+- `-Pcook.distribution=direct|play`：默认 `play`（Google Play 合规模式，不包含 `REQUEST_INSTALL_PACKAGES` 权限与自更新代码）；设为 `direct` 时接入公共 `fun.yunle:updater:0.1.0` SDK（默认检查 `https://dl.yunle.fun/cook/android-latest.json`，不可用时回退 GitHub Releases API），并通过 `.github/workflows/release-android.yml` 复用 `YunLeFun/ylf/.github/actions/publish-android-r2@android-r2-v0.1.0` 发布。
+
+2026-12-23 发版准备复核（`2.0.1` / `versionCode = 3`）：已升级 `fun.yunle:auth:0.6.0`、清理过期登录文案与 Android 隐私政策中的退役 CloudBase 描述、落地 `COOK_ONLINE_AI_ENABLED` 与 `COOK_PRO_STORE_ENABLED` 合规开关、新增轻量矢量图标与设置分组样式、接入 `support.yunle.fun` 原生「应用故障」上报与脱敏诊断摘要。默认配置通过 **333 项** Android 自动化测试（`:core` 26 + `:app` 307），`-Pcook.online.ai=off` 与 `-Pcook.pro.store=on` 全量单测均通过，Release R8 构建、离线复跑及 APK/AAB 16 KiB 对齐检查（各 16 个 64 位原生库）全部通过。
 
 ## 构建
 

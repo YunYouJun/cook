@@ -49,6 +49,9 @@ sealed interface CookNavKey : NavKey {
     data object AppFeedbackScreen : CookNavKey
 
     @Serializable
+    data object AppIssueScreen : CookNavKey
+
+    @Serializable
     data object RecipeContributionScreen : CookNavKey
 
     @Serializable
@@ -74,6 +77,9 @@ sealed interface CookNavKey : NavKey {
 
     @Serializable
     data object Membership : CookNavKey
+
+    @Serializable
+    data object CookPro : CookNavKey
 
     @Serializable
     data object DeviceBackup : CookNavKey

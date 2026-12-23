@@ -56,6 +56,7 @@ class KitchenStepGuidanceDialogTest {
 
     @Test
     fun revealingTheFinishedTimerKeepsTheUnsentGuidanceQuestionAcrossRecreation() {
+        org.junit.Assume.assumeTrue(BuildConfig.COOK_ONLINE_AI_ENABLED)
         val container = (compose.activity.application as CookApplication).container
         runBlocking { container.catalogRepository.loadIfNeeded() }
         val snapshot = (container.catalogRepository.state.value as CatalogLoadState.Ready).snapshot

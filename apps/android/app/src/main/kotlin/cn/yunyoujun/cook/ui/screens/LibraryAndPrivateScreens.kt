@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.yunyoujun.cook.AppContainer
+import cn.yunyoujun.cook.core.pro.CookEntitlementPolicy
 import cn.yunyoujun.cook.core.sync.PrivateRecipe
 import cn.yunyoujun.cook.core.sync.PrivateRecipeFile
 import cn.yunyoujun.cook.core.sync.PrivateRecipeVideo
@@ -372,14 +373,19 @@ fun PrivateRecipesManageScreen(
     onBack: () -> Unit,
     targetId: String? = null,
     onOpenJournal: (JournalRecipeId) -> Unit,
+    onOpenCookPro: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by container.privateRecipesStore.state.collectAsState()
+    val accountState by container.yunlefunSessionManager.state.collectAsState()
+    val proState by container.cookProStore.state.collectAsState()
+    val hasActiveMembership = accountState.entitlement?.isActiveAt() == true
     val videoEditor = viewModel { PrivateRecipeVideoViewModel(container.privateRecipesStore, container.videoStore) }
     val importer = viewModel { PrivateRecipeImportViewModel(container.privateRecipesStore) }
     var query by rememberSaveable { mutableStateOf("") }
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+    var showProLimitDialog by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
@@ -415,6 +421,12 @@ fun PrivateRecipesManageScreen(
         if (importer.plan == null) {
             importer.message?.let { bannerText = it }
             importer.clearMessage()
+        }
+    }
+    LaunchedEffect(importer.quotaExceeded) {
+        if (importer.quotaExceeded) {
+            showProLimitDialog = true
+            importer.clearQuotaExceeded()
         }
     }
 
@@ -473,7 +485,15 @@ fun PrivateRecipesManageScreen(
                 title = { Text("我的私房菜") },
                 navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
                 actions = {
-                    if (targetId == null) TextButton(onClick = { showCreateDialog = true }) { Text("新建") }
+                    if (targetId == null) {
+                        TextButton(onClick = {
+                            if (proState.canAddPrivateRecipe(state.recipes.size, hasActiveMembership)) {
+                                showCreateDialog = true
+                            } else {
+                                showProLimitDialog = true
+                            }
+                        }) { Text("新建") }
+                    }
                 },
             )
         },
@@ -865,6 +885,10 @@ fun PrivateRecipesManageScreen(
                             videoEditor.editorError = e.message ?: "请填写有效菜名与至少一项食材（不超过上限）。"
                             return@Button
                         }
+                        if (editingId == null && !proState.canAddPrivateRecipe(state.recipes.size, hasActiveMembership)) {
+                            showProLimitDialog = true
+                            return@Button
+                        }
                         videoEditor.save(validatedCandidate)
                     },
                 ) { Text(if (videoEditor.saving) "保存中…" else "保存") }
@@ -891,12 +915,34 @@ fun PrivateRecipesManageScreen(
     }
 
     importer.plan?.let { plan ->
+        val maxTotal = if (container.proStoreEnabled && !proState.hasProAccess(hasActiveMembership)) {
+            CookEntitlementPolicy.FREE_PRIVATE_RECIPE_LIMIT
+        } else null
         PrivateRecipeImportPreview(
             plan = plan,
             working = importer.working,
             message = importer.message,
             onCancel = importer::cancel,
-            onConfirm = importer::confirm,
+            onConfirm = { keepCopies -> importer.confirm(keepCopies, maxTotalRecipes = maxTotal) },
+        )
+    }
+
+    if (showProLimitDialog) {
+        AlertDialog(
+            onDismissRequest = { showProLimitDialog = false },
+            title = { Text("已达免费私房菜上限") },
+            text = {
+                Text(
+                    "免费版最多新建或导入 ${CookEntitlementPolicy.FREE_PRIVATE_RECIPE_LIMIT} 道私房菜。已保存的菜谱不会删除或锁定，仍可随时查看、编辑与导出。升级 Cook Pro 即可无限创建。",
+                )
+            },
+            dismissButton = { TextButton(onClick = { showProLimitDialog = false }) { Text("知道了") } },
+            confirmButton = {
+                Button(onClick = {
+                    showProLimitDialog = false
+                    onOpenCookPro()
+                }) { Text("了解 Cook Pro") }
+            },
         )
     }
 }
