@@ -18,10 +18,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-function isValidJsonRpcId(value: unknown): value is string | number | null {
-  if (value === null || typeof value === 'string')
+function isValidJsonRpcId(value: unknown): value is string | number {
+  if (typeof value === 'string')
     return true
-  return typeof value === 'number' && Number.isFinite(value)
+  return typeof value === 'number' && Number.isSafeInteger(value)
 }
 
 function isValidJsonRpcRequest(value: unknown): value is JsonRpcRequest {
@@ -74,18 +74,6 @@ export function registerMcpRoutes(app: Hono, options: McpRoutesOptions = {}): vo
       }, 413),
     }),
     async (c) => {
-      const protocolHeader = c.req.header('mcp-protocol-version')?.trim()
-      if (protocolHeader && !SUPPORTED_VERSIONS_SET.has(protocolHeader)) {
-        return c.json({
-          jsonrpc: '2.0',
-          id: null,
-          error: {
-            code: -32600,
-            message: `Unsupported MCP-Protocol-Version: ${protocolHeader}`,
-          },
-        }, 400)
-      }
-
       const rawBody = await c.req.text()
       let parsed: unknown
       try {
@@ -109,6 +97,22 @@ export function registerMcpRoutes(app: Hono, options: McpRoutesOptions = {}): vo
           error: {
             code: -32600,
             message: 'Invalid Request',
+          },
+        }, 400)
+      }
+
+      const protocolHeader = c.req.header('mcp-protocol-version')?.trim()
+      if (
+        parsed.method !== 'initialize'
+        && protocolHeader
+        && !SUPPORTED_VERSIONS_SET.has(protocolHeader)
+      ) {
+        return c.json({
+          jsonrpc: '2.0',
+          id: parsed.id ?? null,
+          error: {
+            code: -32600,
+            message: `Unsupported MCP-Protocol-Version: ${protocolHeader}`,
           },
         }, 400)
       }

@@ -112,7 +112,11 @@ export function queryCookCatalog(
 ): AgentQueryResult {
   const limit = options.limit ?? 10
   const trimmedKeyword = options.keyword?.trim() || undefined
-  const parsedQuery = options.query?.trim() ? parseCookQuery(options.query) : undefined
+  const rawQuery = options.query?.trim()
+  const queryForParsing = rawQuery && trimmedKeyword
+    ? rawQuery.split(trimmedKeyword).join(' ').trim()
+    : rawQuery
+  const parsedQuery = queryForParsing ? parseCookQuery(queryForParsing) : undefined
   const mergedStuff = uniqueStuff([
     ...(parsedQuery?.stuff ?? []),
     ...(parsedQuery?.unknown ?? []),
@@ -189,6 +193,7 @@ export function queryCookCatalog(
 
   const useRecommendEngine = Boolean(
     parsedQuery
+    || trimmedKeyword
     || mergedAvoid.length > 0
     || mergedNoSpicy
     || options.mode
