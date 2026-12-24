@@ -1,3 +1,4 @@
+import type { CookCatalogData } from '@yunyoujun/cook/mcp'
 import type { AuthDependencies } from './auth/verify.js'
 import type { AiRoutesOptions } from './routes/ai.js'
 import type { FeedbackRoutesOptions } from './routes/feedback.js'
@@ -8,6 +9,7 @@ import { cors } from 'hono/cors'
 import { createInternalAccountClient } from './auth/verify.js'
 import { registerAiRoutes } from './routes/ai.js'
 import { registerFeedbackRoutes } from './routes/feedback.js'
+import { registerMcpRoutes } from './routes/mcp.js'
 import { registerUserDataRoutes } from './routes/user-data.js'
 import { createMemoryCookStore } from './storage/memory.js'
 
@@ -33,6 +35,7 @@ export interface CookServerAppOptions {
   checkAccountDeletionBlocksSync?: (uid: string) => Promise<boolean>
   submitAppFeedback?: FeedbackRoutesOptions['submitAppFeedback']
   ai?: Omit<AiRoutesOptions, 'store' | 'env' | 'authDeps' | 'now'>
+  catalog?: CookCatalogData
 }
 
 export function createCookServerApp(options: CookServerAppOptions = {}): Hono {
@@ -61,8 +64,8 @@ export function createCookServerApp(options: CookServerAppOptions = {}): Hono {
   app.use('*', cors({
     origin: origin => isAllowedOrigin(origin, allowedOrigins),
     allowMethods: ['GET', 'POST', 'OPTIONS'],
-    allowHeaders: ['Content-Type', 'Authorization', 'X-Cook-Owner-Digest', 'X-Cook-Token'],
-    exposeHeaders: ['Deprecation', 'Sunset', 'Link'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-Cook-Owner-Digest', 'X-Cook-Token', 'Mcp-Session-Id', 'MCP-Protocol-Version'],
+    exposeHeaders: ['Deprecation', 'Sunset', 'Link', 'Mcp-Session-Id'],
     credentials: false,
     maxAge: 86_400,
   }))
@@ -106,6 +109,10 @@ export function createCookServerApp(options: CookServerAppOptions = {}): Hono {
     authDeps: resolvedAuthDeps,
     now: options.now,
     ...options.ai,
+  })
+
+  registerMcpRoutes(app, {
+    catalog: options.catalog,
   })
 
   app.notFound(c => c.json({ ok: false, code: 'NOT_FOUND' }, 404))

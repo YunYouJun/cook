@@ -1,5 +1,4 @@
 import type { IncompatibleRule, RecipeItem } from '../types/index.js'
-import consola from 'consola'
 import Papa from 'papaparse'
 import {
   INCOMPATIBLE_FOODS_CSV_HEADERS,
@@ -29,7 +28,7 @@ export function parseRecipeCsv(csvData: string): RecipeItem[] {
   })
 
   if (parsed.errors.length > 0) {
-    consola.warn('CSV 解析警告:', parsed.errors)
+    console.warn('CSV 解析警告:', parsed.errors)
   }
 
   const rows = parsed.data
@@ -41,7 +40,7 @@ export function parseRecipeCsv(csvData: string): RecipeItem[] {
   const headerRow = rows[0]?.join(',')
   // 没有 link 列的旧表头仍然可读（比如 validate --base 读加列之前的分支）
   if (headerRow !== RECIPE_CSV_HEADERS && headerRow !== LEGACY_RECIPE_CSV_HEADERS) {
-    consola.warn(`Headers Changed: ${headerRow}`)
+    console.warn(`Headers Changed: ${headerRow}`)
     return []
   }
 
@@ -51,7 +50,7 @@ export function parseRecipeCsv(csvData: string): RecipeItem[] {
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i]
     if (!row || row.length < 7) {
-      consola.warn(`Invalid row ${i + 1}: ${row?.join(',')}`)
+      console.warn(`Invalid row ${i + 1}: ${row?.join(',')}`)
       continue
     }
 
@@ -96,7 +95,7 @@ export function parseIncompatibleFoodsCsv(csvData: string): IncompatibleRule[] {
   }
 
   if (lines[0]?.trim() !== INCOMPATIBLE_FOODS_CSV_HEADERS) {
-    consola.warn(`Headers Changed: ${lines[0]}`)
+    console.warn(`Headers Changed: ${lines[0]}`)
     return []
   }
 
@@ -106,7 +105,7 @@ export function parseIncompatibleFoodsCsv(csvData: string): IncompatibleRule[] {
     if (line.trim()) {
       const attrs = line.split(',')
       if (attrs.length < 3) {
-        consola.warn(`Invalid line: ${line}`)
+        console.warn(`Invalid line: ${line}`)
         return
       }
 
@@ -115,7 +114,7 @@ export function parseIncompatibleFoodsCsv(csvData: string): IncompatibleRule[] {
       const reason = attrs[2]?.trim()
 
       if (!foodA || !foodB || !reason) {
-        consola.warn(`Missing required field(s) in line: ${line}`)
+        console.warn(`Missing required field(s) in line: ${line}`)
         return
       }
 

@@ -10,7 +10,15 @@ import {
 import { parseIncompatibleFoodsCsv, parseRecipeCsv } from './csv.js'
 import { findIncompatibleRules } from './incompatible.js'
 import { parseCookQuery } from './query.js'
-import { DIFFICULTY_LEVELS, recommendRecipes, uniqueStuff } from './recommend.js'
+import {
+  CATCH_ALL_MIN_STUFF,
+  DEFAULT_RECIPE_SCORE,
+  DIFFICULTY_LEVELS,
+  hasAvoidedStuff,
+  matchesTaste,
+  recommendRecipes,
+  uniqueStuff,
+} from './recommend.js'
 import { applyRecipeScores } from './score.js'
 import { searchRecipes } from './search.js'
 import { readVideoStats } from './video-stats.js'
@@ -24,6 +32,8 @@ export interface CookCatalogData {
 export interface AgentQueryOptions {
   /** 自然语言整句（如 "冰箱里有土豆和鸡蛋，不要辣，用空气炸锅"） */
   query?: string
+  /** 菜名关键词（如 "番茄炒蛋"、"红烧肉"） */
+  keyword?: string
   /** 食材列表（支持别名和分隔符） */
   stuff?: string[]
   /** 忌口食材 */
@@ -52,6 +62,13 @@ export interface AgentRecipeResult extends RecipeItem {
   missingStuff: string[]
   optionalStuff?: string[]
   videoUrl?: string
+  shareUrl?: string
+}
+
+function buildShareUrl(id?: number): string | undefined {
+  return typeof id === 'number'
+    ? `https://cook.yunle.fun/recipes/share/?id=${id}`
+    : undefined
 }
 
 export interface AgentQueryResult {
@@ -94,6 +111,7 @@ export function queryCookCatalog(
   options: AgentQueryOptions,
 ): AgentQueryResult {
   const limit = options.limit ?? 10
+  const trimmedKeyword = options.keyword?.trim() || undefined
   const parsedQuery = options.query?.trim() ? parseCookQuery(options.query) : undefined
   const mergedStuff = uniqueStuff([
     ...(parsedQuery?.stuff ?? []),
@@ -112,6 +130,63 @@ export function queryCookCatalog(
   ]
   const uniqueDifficulties = [...new Set(mergedDifficulties)]
 
+  if (trimmedKeyword && mergedStuff.length === 0) {
+    const pantrySet = new Set(uniqueStuff(options.pantry ?? catalog.defaultPantry))
+    const avoidSet = new Set(mergedAvoid)
+    const matched = catalog.recipes.flatMap((r): AgentRecipeResult[] => {
+      if (!r.name.includes(trimmedKeyword))
+        return []
+      if (mergedTool && !r.tools.some(t => t.includes(mergedTool)))
+        return []
+      if (!matchesTaste(r, {
+        methodGroups: parsedQuery?.methodGroups,
+        noSpicy: mergedNoSpicy,
+        difficulty: uniqueDifficulties.length > 0 ? uniqueDifficulties : undefined,
+      })) {
+        return []
+      }
+      if (uniqueDifficulties.length === 0 && options.difficulty && r.difficulty !== options.difficulty)
+        return []
+      if (options.tag && !r.tags?.some(t => t.includes(options.tag!)))
+        return []
+      if (options.method && !r.methods?.some(m => m.includes(options.method!)))
+        return []
+      if (mergedAvoid.length > 0 && hasAvoidedStuff(r, mergedAvoid))
+        return []
+
+      const requiredStuff = uniqueStuff(r.stuff)
+      const isCatchAll = requiredStuff.length >= CATCH_ALL_MIN_STUFF
+      const pantryStuff = requiredStuff.filter(item => pantrySet.has(item))
+      const unownedStuff = requiredStuff.filter(item => !pantrySet.has(item))
+      const missingStuff = isCatchAll ? [] : unownedStuff
+      const optionalStuff = isCatchAll ? unownedStuff.filter(item => !avoidSet.has(item)) : []
+
+      if (options.mode === 'survival' && (isCatchAll || missingStuff.length > 0))
+        return []
+
+      return [{
+        ...r,
+        matchedStuff: [],
+        pantryStuff,
+        missingStuff,
+        optionalStuff,
+        videoUrl: r.bv ? `https://www.bilibili.com/video/${r.bv}` : undefined,
+        shareUrl: buildShareUrl(r.id),
+      }]
+    })
+
+    const sorted = matched.sort(
+      (a, b) => (b.score ?? DEFAULT_RECIPE_SCORE) - (a.score ?? DEFAULT_RECIPE_SCORE),
+    )
+    const recipes = sorted.slice(0, Math.max(0, limit))
+    return {
+      recipes,
+      warnings: [],
+      parsedQuery,
+      engine: 'search',
+    }
+  }
+
   const useRecommendEngine = Boolean(
     parsedQuery
     || mergedAvoid.length > 0
@@ -121,7 +196,10 @@ export function queryCookCatalog(
   )
 
   if (!useRecommendEngine) {
-    const result = searchRecipes(catalog.recipes, catalog.incompatible, {
+    const candidateRecipes = trimmedKeyword
+      ? catalog.recipes.filter(r => r.name.includes(trimmedKeyword))
+      : catalog.recipes
+    const result = searchRecipes(candidateRecipes, catalog.incompatible, {
       stuff: mergedStuff,
       tool: mergedTool,
       difficulty: options.difficulty,
@@ -130,7 +208,10 @@ export function queryCookCatalog(
       limit,
     })
     return {
-      recipes: result.recipes,
+      recipes: result.recipes.map(r => ({
+        ...r,
+        shareUrl: buildShareUrl(r.id),
+      })),
       warnings: result.warnings,
       engine: 'search',
     }
@@ -140,6 +221,7 @@ export function queryCookCatalog(
     stuff: mergedStuff,
     pantry: options.pantry ?? catalog.defaultPantry,
     tool: mergedTool,
+    keyword: trimmedKeyword,
     mode: options.mode ?? 'loose',
     avoid: mergedAvoid,
     methodGroups: parsedQuery?.methodGroups,
@@ -164,6 +246,7 @@ export function queryCookCatalog(
     missingStuff: match.missingStuff,
     optionalStuff: match.optionalStuff,
     videoUrl: match.recipe.bv ? `https://www.bilibili.com/video/${match.recipe.bv}` : undefined,
+    shareUrl: buildShareUrl(match.recipe.id),
   }))
 
   const warnings = findIncompatibleRules(mergedStuff, catalog.incompatible)

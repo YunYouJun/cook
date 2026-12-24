@@ -5,10 +5,11 @@
   "private": true,
   "description": "Standalone REST API server for 云食册 (api.yunle.fun/v1/cook/*)",
   "scripts": {
-    "dev": "tsx watch src/entry-node.ts",
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run",
+    "build:mcp": "pnpm --filter @yunyoujun/cook run build",
+    "dev": "pnpm run build:mcp && tsx watch src/entry-node.ts",
+    "build": "pnpm run build:mcp && tsc -p tsconfig.json",
+    "typecheck": "pnpm run build:mcp && tsc -p tsconfig.json --noEmit",
+    "test": "pnpm run build:mcp && vitest run",
     "start": "node dist/entry-node.js"
   },
   "dependencies": {
@@ -16,9 +17,11 @@
     "@hono/node-server": "^2.1.11",
     "@yunlefun/support-client": "0.4.1",
     "hono": "^4.13.23",
+    "papaparse": "^5.7.1",
     "pg": "^8.23.1"
   },
   "devDependencies": {
-    "@types/pg": "^8.23.1"
+    "@types/pg": "^8.23.1",
+    "@yunyoujun/cook": "workspace:*"
   }
 }

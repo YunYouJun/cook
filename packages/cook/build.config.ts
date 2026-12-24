@@ -13,6 +13,7 @@ const RUNTIME_DATA_FILES = [
 export default defineBuildConfig({
   entries: [
     'src/index',
+    'src/mcp',
     'src/utils/recommend',
     'src/utils/custom-recipes',
     'src/utils/personal-catalog',

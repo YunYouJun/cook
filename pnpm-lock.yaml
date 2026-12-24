@@ -285,6 +285,9 @@ importers:
       hono:
         specifier: ^4.13.23
         version: 4.13.23
+      papaparse:
+        specifier: ^5.7.1
+        version: 5.7.1
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -292,6 +295,9 @@ importers:
       '@types/pg':
         specifier: ^8.23.1
         version: 8.23.1
+      '@yunyoujun/cook':
+        specifier: workspace:*
+        version: link:../../packages/cook
 
   apps/web:
     dependencies:

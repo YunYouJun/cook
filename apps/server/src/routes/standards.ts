@@ -22,6 +22,7 @@ export const CANONICAL_COOK_ROUTES = [
   '/v1/cook/ai/guidance',
   '/v1/cook/ai/fridge-vision/capabilities',
   '/v1/cook/ai/fridge-vision',
+  '/v1/cook/mcp',
 ] as const
 
 export const LEGACY_DEPRECATION_DATE = '2026-12-07T00:00:00Z'

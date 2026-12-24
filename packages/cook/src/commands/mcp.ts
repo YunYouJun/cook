@@ -26,18 +26,30 @@ export interface JsonRpcResponse {
   }
 }
 
-const SUPPORTED_PROTOCOL_VERSION = '2024-11-05'
+export const SUPPORTED_MCP_PROTOCOL_VERSIONS = ['2025-03-26', '2024-11-05'] as const
+const DEFAULT_PROTOCOL_VERSION = SUPPORTED_MCP_PROTOCOL_VERSIONS[0]
 
-const MCP_TOOLS = [
+const READ_ONLY_TOOL_ANNOTATIONS = {
+  readOnlyHint: true,
+  idempotentHint: true,
+  openWorldHint: false,
+} as const
+
+export const MCP_TOOLS = [
   {
     name: 'search_recipes',
-    description: '检索食用手册（Cook）中文菜谱库，支持自然语言整句（如"冰箱里有土豆和鸡蛋，不要辣，用电饭煲"）或结构化食材/厨具/忌口/做法筛选，返回匹配菜谱、缺失食材、B站视频链接与食物相克提醒。',
+    description: '检索食用手册（Cook）中文菜谱库，支持自然语言整句（如"冰箱里有土豆和鸡蛋，不要辣，用电饭煲"）、菜名关键词或结构化食材/厨具/忌口/做法筛选，返回匹配菜谱、缺失食材、云食册直达链接、B站视频链接与食物相克提醒。',
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
     inputSchema: {
       type: 'object',
       properties: {
         query: {
           type: 'string',
           description: '自然语言一句话描述，如 "冰箱里有番茄和鸡蛋，不要辣"',
+        },
+        keyword: {
+          type: 'string',
+          description: '菜名关键词（如 番茄炒蛋、红烧肉），可单独按菜名检索或与食材组合筛选',
         },
         stuff: {
           type: 'array',
@@ -87,6 +99,7 @@ const MCP_TOOLS = [
   {
     name: 'parse_cook_query',
     description: '将中文做菜自然语言（如"冰箱剩土豆和鸡翅，香菜不要，想用空气炸锅做个简单的"）离线解析为结构化食材、忌口、厨具、难度与做法条件。',
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
     inputSchema: {
       type: 'object',
       required: ['query'],
@@ -101,6 +114,7 @@ const MCP_TOOLS = [
   {
     name: 'check_shelf_life',
     description: '查询常见食材在冰箱冷藏室的建议保质天数（支持别名标准化），用于冰箱临期清理和饮食规划。',
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
     inputSchema: {
       type: 'object',
       required: ['ingredients'],
@@ -116,6 +130,7 @@ const MCP_TOOLS = [
   {
     name: 'check_incompatible_foods',
     description: '检查一组食材之间是否存在食用手册收录的食物相克提醒（支持常见别名）。',
+    annotations: READ_ONLY_TOOL_ANNOTATIONS,
     inputSchema: {
       type: 'object',
       required: ['ingredients'],
@@ -145,6 +160,7 @@ function asMode(value: unknown): RecommendationMode | undefined {
 }
 
 function toolJsonResult(payload: unknown, isError = false) {
+  const isPlainObject = payload !== null && typeof payload === 'object' && !Array.isArray(payload)
   return {
     content: [
       {
@@ -152,6 +168,7 @@ function toolJsonResult(payload: unknown, isError = false) {
         text: JSON.stringify(payload, null, 2),
       },
     ],
+    ...(!isError && isPlainObject ? { structuredContent: payload } : {}),
     ...(isError ? { isError: true } : {}),
   }
 }
@@ -169,12 +186,15 @@ export function createCookMcpHandler(catalog: CookCatalogData) {
       case 'initialize': {
         const requestedProtocol = typeof message.params?.protocolVersion === 'string'
           ? message.params.protocolVersion
-          : SUPPORTED_PROTOCOL_VERSION
+          : DEFAULT_PROTOCOL_VERSION
+        const negotiatedProtocol = (SUPPORTED_MCP_PROTOCOL_VERSIONS as readonly string[]).includes(requestedProtocol)
+          ? requestedProtocol
+          : DEFAULT_PROTOCOL_VERSION
         return {
           jsonrpc: '2.0',
           id,
           result: {
-            protocolVersion: requestedProtocol || SUPPORTED_PROTOCOL_VERSION,
+            protocolVersion: negotiatedProtocol,
             capabilities: {
               tools: {},
             },
@@ -214,6 +234,7 @@ export function createCookMcpHandler(catalog: CookCatalogData) {
             const limit = Math.min(Math.max(limitRaw, 1), 50)
             const data = queryCookCatalog(catalog, {
               query: typeof args.query === 'string' ? args.query : undefined,
+              keyword: typeof args.keyword === 'string' ? args.keyword : undefined,
               stuff: asStringArray(args.stuff),
               avoid: asStringArray(args.avoid),
               tool: typeof args.tool === 'string' ? args.tool : undefined,

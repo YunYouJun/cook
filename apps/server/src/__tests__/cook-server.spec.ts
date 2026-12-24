@@ -700,3 +700,226 @@ describe('cook-server unified ai-runtime convergence', () => {
     expect(visionCap.status).toBe(503)
   })
 })
+
+describe('cook-server Streamable HTTP MCP (/v1/cook/mcp)', () => {
+  it('supports initialize, notifications, tools/list, tools/call, and rejects invalid requests', async () => {
+    const app = createCookServerApp({
+      store: createMemoryCookStore(),
+    })
+
+    const getRes = await app.request('/v1/cook/mcp', { method: 'GET' })
+    expect(getRes.status).toBe(405)
+    expect(getRes.headers.get('allow')).toBe('POST')
+
+    const badJsonRes = await app.request('/v1/cook/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{invalid-json',
+    })
+    expect(badJsonRes.status).toBe(400)
+    expect(await badJsonRes.json()).toMatchObject({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32700 },
+    })
+
+    const batchRes = await app.request('/v1/cook/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify([{ jsonrpc: '2.0', id: 1, method: 'ping' }]),
+    })
+    expect(batchRes.status).toBe(400)
+    expect(await batchRes.json()).toMatchObject({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32600 },
+    })
+
+    const initRes = await app.request('/v1/cook/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-03-26' },
+      }),
+    })
+    expect(initRes.status).toBe(200)
+    expect(await initRes.json()).toMatchObject({
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        protocolVersion: '2025-03-26',
+        serverInfo: { name: '@yunyoujun/cook' },
+      },
+    })
+
+    const notifyRes = await app.request('/v1/cook/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        method: 'notifications/initialized',
+      }),
+    })
+    expect(notifyRes.status).toBe(202)
+
+    const listRes = await app.request('/v1/cook/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/list',
+      }),
+    })
+    expect(listRes.status).toBe(200)
+    const listBody = await listRes.json() as {
+      result: { tools: Array<{ name: string, annotations?: { readOnlyHint?: boolean } }> }
+    }
+    expect(listBody.result.tools.map(t => t.name)).toEqual([
+      'search_recipes',
+      'parse_cook_query',
+      'check_shelf_life',
+      'check_incompatible_foods',
+    ])
+    expect(listBody.result.tools.every(t => t.annotations?.readOnlyHint === true)).toBe(true)
+
+    const searchRes = await app.request('/v1/cook/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: {
+          name: 'search_recipes',
+          arguments: { query: '冰箱里有番茄和鸡蛋，不要辣', limit: 3 },
+        },
+      }),
+    })
+    expect(searchRes.status).toBe(200)
+    const searchBody = await searchRes.json() as {
+      result: { structuredContent: { recipes: Array<{ name: string, shareUrl?: string }> } }
+    }
+    expect(searchBody.result.structuredContent.recipes.length).toBeGreaterThan(0)
+    expect(searchBody.result.structuredContent.recipes[0]?.shareUrl).toMatch(/^https:\/\/cook\.yunle\.fun\/recipes\/share\/\?id=\d+$/)
+
+    const keywordRes = await app.request('/v1/cook/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: {
+          name: 'search_recipes',
+          arguments: { keyword: '番茄炒蛋', limit: 3 },
+        },
+      }),
+    })
+    expect(keywordRes.status).toBe(200)
+    const keywordBody = await keywordRes.json() as {
+      result: { structuredContent: { engine: string, recipes: Array<{ name: string, shareUrl?: string }> } }
+    }
+    expect(keywordBody.result.structuredContent.engine).toBe('search')
+    expect(keywordBody.result.structuredContent.recipes.some(r => r.name.includes('番茄炒蛋'))).toBe(true)
+
+    const shelfRes = await app.request('/v1/cook/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'tools/call',
+        params: {
+          name: 'check_shelf_life',
+          arguments: { ingredients: ['西红柿', '鸡蛋'] },
+        },
+      }),
+    })
+    expect(shelfRes.status).toBe(200)
+    const shelfBody = await shelfRes.json() as {
+      result: { structuredContent: { items: Array<{ normalized: string, days: number }> } }
+    }
+    expect(shelfBody.result.structuredContent.items.map(i => i.normalized)).toEqual(['番茄', '鸡蛋'])
+
+    const incompatRes = await app.request('/v1/cook/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 6,
+        method: 'tools/call',
+        params: {
+          name: 'check_incompatible_foods',
+          arguments: { ingredients: ['牛奶', '韭菜'] },
+        },
+      }),
+    })
+    expect(incompatRes.status).toBe(200)
+    const incompatBody = await incompatRes.json() as {
+      result: { structuredContent: { warnings: unknown[] } }
+    }
+    expect(Array.isArray(incompatBody.result.structuredContent.warnings)).toBe(true)
+
+    const badVersionEnvelope = await app.request('/v1/cook/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '1.0', id: 7, method: 'ping' }),
+    })
+    expect(badVersionEnvelope.status).toBe(400)
+    expect(await badVersionEnvelope.json()).toMatchObject({ error: { code: -32600 } })
+
+    const badIdEnvelope = await app.request('/v1/cook/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: true, method: 'ping' }),
+    })
+    expect(badIdEnvelope.status).toBe(400)
+    expect(await badIdEnvelope.json()).toMatchObject({ error: { code: -32600 } })
+
+    const badParamsEnvelope = await app.request('/v1/cook/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 8, method: 'ping', params: ['bad'] }),
+    })
+    expect(badParamsEnvelope.status).toBe(400)
+    expect(await badParamsEnvelope.json()).toMatchObject({ error: { code: -32600 } })
+
+    const badProtocolHeader = await app.request('/v1/cook/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'MCP-Protocol-Version': '2020-01-01',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'ping' }),
+    })
+    expect(badProtocolHeader.status).toBe(400)
+    expect(await badProtocolHeader.json()).toMatchObject({ error: { code: -32600 } })
+
+    const negotiatedInit = await app.request('/v1/cook/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 10,
+        method: 'initialize',
+        params: { protocolVersion: '2020-01-01' },
+      }),
+    })
+    expect(negotiatedInit.status).toBe(200)
+    expect(await negotiatedInit.json()).toMatchObject({
+      result: { protocolVersion: '2025-03-26' },
+    })
+
+    const oversizedRes = await app.request('/v1/cook/mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 11, method: 'ping', params: { pad: 'x'.repeat(40 * 1024) } }),
+    })
+    expect(oversizedRes.status).toBe(413)
+    expect(await oversizedRes.json()).toMatchObject({ error: { code: -32600 } })
+  })
+})
