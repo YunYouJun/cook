@@ -355,6 +355,18 @@ internal object CookIcons {
         }
     }
 
+    val ExternalLink: ImageVector by lazy {
+        strokedIcon("ExternalLink") {
+            stroke(strokeWidth = 2f) {
+                moveTo(6f, 18f)
+                lineTo(18f, 6f)
+                moveTo(7f, 6f)
+                lineTo(18f, 6f)
+                lineTo(18f, 17f)
+            }
+        }
+    }
+
     val ChevronRight: ImageVector by lazy {
         strokedIcon("ChevronRight") {
             stroke(strokeWidth = 2f) {

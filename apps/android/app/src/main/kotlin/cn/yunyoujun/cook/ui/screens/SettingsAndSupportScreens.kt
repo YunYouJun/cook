@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -74,6 +75,7 @@ import cn.yunyoujun.cook.data.local.SignalConsentState
 import cn.yunyoujun.cook.data.remote.YunlefunAccountWebHandoff
 import cn.yunyoujun.cook.data.remote.AccountWebsitePurpose
 import cn.yunyoujun.cook.data.remote.DeviceLibraryCopyStatus
+import cn.yunyoujun.cook.data.remote.MembershipSession
 import cn.yunyoujun.cook.data.remote.YunlefunSSO
 import cn.yunyoujun.cook.data.repository.CookCatalogSnapshot
 import cn.yunyoujun.cook.platform.canOpenYunlefunAuthorizationApp
@@ -352,7 +354,7 @@ fun SettingsTabScreen(
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
                     SettingsNavRow(
                         title = "帮助与反馈",
-                        subtitle = "应用故障、意见反馈与菜谱投稿",
+                        subtitle = if (container.supportIssueClient.enabled) "应用故障、意见反馈与菜谱投稿" else "意见反馈与菜谱投稿",
                         onClick = onOpenHelp,
                         icon = CookIcons.Help,
                         iconTint = Color(0xFF7C3AED),
@@ -406,12 +408,17 @@ internal fun SettingsNavRow(
     icon: ImageVector? = null,
     iconTint: Color = MaterialTheme.colorScheme.primary,
     trailingBadge: String? = null,
+    external: Boolean = false,
     onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(
+                role = Role.Button,
+                onClickLabel = if (external) "在外部应用中打开" else null,
+                onClick = onClick,
+            )
             .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -437,7 +444,7 @@ internal fun SettingsNavRow(
             }
         }
         Icon(
-            imageVector = CookIcons.ChevronRight,
+            imageVector = if (external) CookIcons.ExternalLink else CookIcons.ChevronRight,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
             modifier = Modifier.size(18.dp),
@@ -496,13 +503,51 @@ fun RecipeDataSettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text("数据来源", modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-            SettingsNavRow("菜谱与食材数据", "食用手册开源项目") {
+            SettingsNavRow("菜谱与食材数据", "食用手册开源项目", icon = CookIcons.Database, external = true) {
                 context.openExternalLink("https://github.com/YunYouJun/cook/tree/main/packages/data")
             }
             snapshot.textLibrary?.source?.let { source ->
-                SettingsNavRow("图文做法", source.name) { context.openExternalLink(source.url) }
+                SettingsNavRow("图文做法", source.name, icon = CookIcons.Book, external = true) { context.openExternalLink(source.url) }
             }
         }
+    }
+}
+
+@Composable
+internal fun AccountDeletionEntry(
+    session: MembershipSession,
+    displayName: String,
+    enabled: Boolean,
+    onOpenWebsite: () -> Unit,
+    onSignOut: () -> Unit,
+) {
+    var showOptions by remember(session, enabled) { mutableStateOf(false) }
+    TextButton(enabled = enabled, onClick = { showOptions = true }) {
+        Text("申请注销账号")
+    }
+    if (showOptions) {
+        AlertDialog(
+            onDismissRequest = { showOptions = false },
+            title = { Text("注销云乐坊账号？") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("当前账号：$displayName")
+                    Text("注销会影响使用此账号的其他云乐坊应用。请在云乐坊网站核对账号后再提交申请。")
+                    Text("如果只是更换账号，可以仅退出登录。本机收藏、冰箱食材和私人菜谱会保留。")
+                    TextButton(onClick = {
+                        showOptions = false
+                        onSignOut()
+                    }) { Text("仅退出登录") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showOptions = false
+                    onOpenWebsite()
+                }) { Text("前往云乐坊网站") }
+            },
+            dismissButton = { TextButton(onClick = { showOptions = false }) { Text("取消") } },
+        )
     }
 }
 
@@ -672,10 +717,15 @@ internal fun AccountAndSyncScreen(
                                 enabled = !browserBusy && !state.awaitingAccountWebsite,
                                 onClick = { openAccountWebsite() },
                             ) { Text(if (browserBusy) "正在打开…" else "管理云乐坊账号") }
-                            TextButton(
-                                enabled = !browserBusy && !state.awaitingAccountWebsite,
-                                onClick = ::openAccountWebsite,
-                            ) { Text("申请注销账号") }
+                            state.membershipSession?.let { session ->
+                                AccountDeletionEntry(
+                                    session = session,
+                                    displayName = displayName,
+                                    enabled = !browserBusy && !state.awaitingAccountWebsite,
+                                    onOpenWebsite = ::openAccountWebsite,
+                                    onSignOut = { scope.launch { sessions.signOut() } },
+                                )
+                            }
                             OutlinedButton(
                                 enabled = !state.isRefreshingProfile,
                                 onClick = {
@@ -688,11 +738,6 @@ internal fun AccountAndSyncScreen(
                                 },
                             ) { Text("退出登录") }
                         }
-                        Text(
-                            "注销需在云乐坊网站提交。提交前请核对网页显示的账号。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                         if (state.awaitingAccountWebsite) {
                             if (!accountWebsiteApproved) {
                                 Text("浏览器若停留在授权回调页，请复制回调链接并在这里继续。")
@@ -833,7 +878,7 @@ internal fun AccountAndSyncScreen(
                     }
                 }
             }
-            SettingsNavRow("导入与导出", "在设备间迁移收藏和浏览历史", onClick = onOpenLibraryTransfer)
+            SettingsNavRow("导入与导出", "在设备间迁移收藏和浏览历史", icon = CookIcons.Backup, onClick = onOpenLibraryTransfer)
         }
     }
 

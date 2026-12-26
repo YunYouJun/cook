@@ -59,6 +59,7 @@ import cn.yunyoujun.cook.data.repository.CookCatalogSnapshot
 import cn.yunyoujun.cook.platform.AppUpdateAboutSection
 import cn.yunyoujun.cook.platform.AppUpdateController
 import cn.yunyoujun.cook.platform.RecipeShareLinks
+import cn.yunyoujun.cook.ui.components.CookIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -94,36 +95,36 @@ internal fun AboutSettingsScreen(
                     }
                     if (BuildConfig.COOK_ANDROID_APP_FILING_NUMBER.isNotEmpty()) {
                         HorizontalDivider()
-                        SettingsNavRow("APP 备案", BuildConfig.COOK_ANDROID_APP_FILING_NUMBER) {
+                        SettingsNavRow("APP 备案", BuildConfig.COOK_ANDROID_APP_FILING_NUMBER, icon = CookIcons.Shield, external = true) {
                             context.openExternalLink("https://beian.miit.gov.cn/")
                         }
                     }
                     HorizontalDivider()
-                    SettingsNavRow("菜谱数据版本", snapshot.data.meta.dataVersion, onClick = onOpenRecipeData)
+                    SettingsNavRow("菜谱数据版本", snapshot.data.meta.dataVersion, icon = CookIcons.Database, onClick = onOpenRecipeData)
                     HorizontalDivider()
                     AppLinkSettingsRow()
                     HorizontalDivider()
-                    SettingsNavRow("更新日志", "查看云食册的版本记录") {
+                    SettingsNavRow("更新日志", "查看云食册的版本记录", icon = CookIcons.Book, external = true) {
                         context.openExternalLink("https://docs.yunyoujun.cn/projects/cook/changelog")
                     }
                     AppUpdateAboutSection(appUpdateController)
                     HorizontalDivider()
-                    SettingsNavRow("网页版：食用手册", "在浏览器中打开食用手册") {
+                    SettingsNavRow("网页版：食用手册", "在浏览器中打开食用手册", icon = CookIcons.Pan, external = true) {
                         context.openExternalLink("https://cook.yunyoujun.cn/")
                     }
                     HorizontalDivider()
-                    SettingsNavRow("怀旧版本", "在浏览器中打开旧版网页") {
+                    SettingsNavRow("怀旧版本", "在浏览器中打开旧版网页", icon = CookIcons.Footprint, external = true) {
                         context.openExternalLink("https://v1.cook.yunyoujun.cn/")
                     }
                 }
             }
             Card(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    SettingsNavRow("在 GitHub 上反馈", "查看与提交项目问题") {
+                    SettingsNavRow("在 GitHub 上反馈", "查看与提交项目问题", icon = CookIcons.Issue, external = true) {
                         context.openExternalLink("https://github.com/YunYouJun/cook/issues")
                     }
                     HorizontalDivider()
-                    SettingsNavRow("参与讨论", "打开 GitHub Discussions") {
+                    SettingsNavRow("参与讨论", "打开 GitHub Discussions", icon = CookIcons.Chat, external = true) {
                         context.openExternalLink("https://github.com/YunYouJun/cook/discussions")
                     }
                 }
@@ -143,7 +144,7 @@ private fun AppLinkSettingsRow() {
         summary = context.appLinkSettingsSummary()
         onPauseOrDispose {}
     }
-    SettingsNavRow("在云食册中打开链接", summary) {
+    SettingsNavRow("在云食册中打开链接", summary, icon = CookIcons.Sliders, external = true) {
         launchFailed = !context.openAppLinkSettings()
     }
     if (launchFailed) {

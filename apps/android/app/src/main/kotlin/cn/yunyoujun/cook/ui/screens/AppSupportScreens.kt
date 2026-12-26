@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -64,6 +65,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.yunyoujun.cook.BuildConfig
 import cn.yunyoujun.cook.data.local.AndroidDiagnosticsBuffer
+import cn.yunyoujun.cook.data.local.DiagnosticAttachment
 import cn.yunyoujun.cook.data.remote.AppFeedbackCategory
 import cn.yunyoujun.cook.data.remote.FeedbackClient
 import cn.yunyoujun.cook.data.remote.RecipeContributionDraft
@@ -76,6 +78,7 @@ import cn.yunyoujun.cook.platform.installedThroughGooglePlay
 import cn.yunyoujun.cook.ui.components.CookIcons
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.UUID
@@ -133,7 +136,7 @@ internal fun HelpAndFeedbackScreen(
                     }
                     SettingsNavRow(
                         title = "意见反馈",
-                        subtitle = "反馈使用问题与功能建议",
+                        subtitle = if (showAppIssue) "提交功能建议、点菜或补充联系方式" else "反馈使用问题与功能建议",
                         onClick = onOpenFeedback,
                         icon = CookIcons.Chat,
                         iconTint = MaterialTheme.colorScheme.primary,
@@ -157,6 +160,7 @@ internal fun HelpAndFeedbackScreen(
                     weChatSupport?.let { url ->
                         SettingsNavRow(
                             title = "微信客服",
+                            external = true,
                             subtitle = "通过微信联系云乐坊客服",
                             onClick = { context.openExternalLink(url) },
                             icon = CookIcons.Chat,
@@ -166,6 +170,7 @@ internal fun HelpAndFeedbackScreen(
                     }
                     SettingsNavRow(
                         title = "支持中心",
+                        external = true,
                         subtitle = "查看帮助、在线反馈与工单",
                         onClick = { context.openExternalLink(SUPPORT_HOME) },
                         icon = CookIcons.Help,
@@ -174,6 +179,7 @@ internal fun HelpAndFeedbackScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                     SettingsNavRow(
                         title = "需求墙",
+                        external = true,
                         subtitle = "查看建议、投票与进度",
                         onClick = { context.openExternalLink(COOK_REQUESTS) },
                         icon = CookIcons.Star,
@@ -183,6 +189,7 @@ internal fun HelpAndFeedbackScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                         SettingsNavRow(
                             title = "Google Play 评价",
+                            external = true,
                             subtitle = "分享你使用云食册的体验",
                             onClick = {
                                 context.openExternalLink("https://play.google.com/store/apps/details?id=${context.packageName}")
@@ -469,16 +476,32 @@ private fun Context.shareTicket(url: String) {
         .onFailure { Toast.makeText(this, "未找到可用的分享应用", Toast.LENGTH_SHORT).show() }
 }
 
-internal class AppIssueReportViewModel : ViewModel() {
-    var pendingRetryTicketId by mutableStateOf<String?>(null)
-    var pendingRetryAccess by mutableStateOf<SupportIssueAccess?>(null)
-    var pendingRetryPayload by mutableStateOf<String?>(null)
+internal data class PendingDiagnostics(
+    val ticketId: String,
+    val access: SupportIssueAccess,
+    val payload: String,
+)
 
-    fun clearPendingRetry() {
-        pendingRetryTicketId = null
-        pendingRetryAccess = null
-        pendingRetryPayload = null
-    }
+internal class AppIssueReportViewModel : ViewModel() {
+    // Keep private access links and retry credentials out of saved instance state.
+    var ticketUrl by mutableStateOf<String?>(null)
+    var pendingRetry by mutableStateOf<PendingDiagnostics?>(null)
+    var diagnosticsNotice by mutableStateOf<String?>(null)
+}
+
+internal fun diagnosticSummary(json: String): String {
+    val attachment = Json.decodeFromString<DiagnosticAttachment>(json)
+    val events = attachment.events.groupingBy { event ->
+        when (event.code) {
+            AndroidDiagnosticsBuffer.EVENT_PREVIOUS_CRASH -> "上次运行异常退出"
+            AndroidDiagnosticsBuffer.EVENT_CATALOG_LOAD_FAILED -> "菜谱加载失败"
+            AndroidDiagnosticsBuffer.EVENT_SCENE_RENDER_FAILED -> "3D 场景渲染失败"
+            AndroidDiagnosticsBuffer.EVENT_SYNC_FAILED -> "同步失败"
+            AndroidDiagnosticsBuffer.EVENT_NETWORK_FAILED -> "网络请求失败"
+            else -> "其他故障"
+        }
+    }.eachCount()
+    return events.entries.joinToString("、") { (name, count) -> "$name ${count} 次" }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -496,14 +519,11 @@ internal fun AppIssueReportScreen(
     var description by rememberSaveable { mutableStateOf("") }
     var contactChannel by rememberSaveable { mutableStateOf(SupportContactChannel.EMAIL) }
     var contactValue by rememberSaveable { mutableStateOf("") }
-    var frozenDiagnosticsJson by rememberSaveable {
-        mutableStateOf(
-            diagnosticsBuffer.buildAttachmentJson(
-                version = BuildConfig.VERSION_NAME,
-                build = BuildConfig.VERSION_CODE.toString(),
-            ),
-        )
-    }
+    fun snapshot() = diagnosticsBuffer.buildAttachmentJson(
+        version = BuildConfig.VERSION_NAME,
+        build = BuildConfig.VERSION_CODE.toString(),
+    )
+    var frozenDiagnosticsJson by rememberSaveable { mutableStateOf(snapshot()) }
     var hasReviewedDiagnostics by rememberSaveable { mutableStateOf(false) }
     var includeDiagnostics by rememberSaveable { mutableStateOf(false) }
     var previewDiagnostics by rememberSaveable { mutableStateOf(false) }
@@ -511,8 +531,6 @@ internal fun AppIssueReportScreen(
     var retryingDiagnostics by remember { mutableStateOf(false) }
     var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
     var receiptId by rememberSaveable { mutableStateOf<String?>(null) }
-    var ticketUrl by rememberSaveable { mutableStateOf<String?>(null) }
-    var diagnosticsNotice by rememberSaveable { mutableStateOf<String?>(null) }
     var submissionFingerprint by rememberSaveable { mutableStateOf<String?>(null) }
     var idempotencyKey by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -523,22 +541,40 @@ internal fun AppIssueReportScreen(
     val editable = !sending && !sent
     val canSubmit = editable && cleanDesc.length in 5..4000
 
-    fun retryAttachDiagnostics() {
-        val tId = reportVm.pendingRetryTicketId ?: return
-        val access = reportVm.pendingRetryAccess ?: return
-        val payload = reportVm.pendingRetryPayload ?: return
+    fun resetDiagnostics(snapshot: String?) {
+        frozenDiagnosticsJson = snapshot
+        hasReviewedDiagnostics = false
+        includeDiagnostics = false
+        previewDiagnostics = false
+    }
+
+    suspend fun attachDiagnostics(request: PendingDiagnostics) {
+        // Creating the ticket or waiting to retry may have aged the reviewed snapshot.
+        if (!diagnosticsBuffer.isAttachmentFresh(request.payload)) {
+            reportVm.pendingRetry = null
+            resetDiagnostics(null)
+            reportVm.diagnosticsNotice = "故障已提交，诊断摘要已过期，未附带。"
+            return
+        }
+        reportVm.pendingRetry = request
+        reportVm.diagnosticsNotice = null
+        try {
+            client.attachDiagnostics(request.payload, request.ticketId, request.access)
+            reportVm.pendingRetry = null
+            reportVm.diagnosticsNotice = "已随工单附带脱敏诊断摘要。"
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            reportVm.diagnosticsNotice = "故障已提交，但诊断摘要暂未附带成功，可点击下方重试。"
+        }
+    }
+
+    fun retryAttachDiagnostics(request: PendingDiagnostics) {
         if (retryingDiagnostics) return
         retryingDiagnostics = true
-        diagnosticsNotice = null
         scope.launch {
             try {
-                client.attachDiagnostics(payload, tId, access)
-                reportVm.clearPendingRetry()
-                diagnosticsNotice = "已随工单附带脱敏诊断摘要。"
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                diagnosticsNotice = "故障已提交，但诊断摘要暂未附带成功，可稍后重试。"
+                attachDiagnostics(request)
             } finally {
                 retryingDiagnostics = false
             }
@@ -550,10 +586,7 @@ internal fun AppIssueReportScreen(
         focus.clearFocus()
         val payloadToAttach = if (includeDiagnostics && hasReviewedDiagnostics) diagnosticsJson else null
         if (payloadToAttach != null && !diagnosticsBuffer.isAttachmentFresh(payloadToAttach)) {
-            frozenDiagnosticsJson = null
-            hasReviewedDiagnostics = false
-            includeDiagnostics = false
-            previewDiagnostics = false
+            resetDiagnostics(null)
             errorMessage = "诊断摘要已超过 15 分钟有效期，已取消附带勾选。请刷新预览后再提交，或直接提交故障。"
             return
         }
@@ -566,7 +599,7 @@ internal fun AppIssueReportScreen(
         submissionFingerprint = fp
         idempotencyKey = key
         errorMessage = null
-        diagnosticsNotice = null
+        reportVm.diagnosticsNotice = null
         sending = true
         scope.launch {
             try {
@@ -578,18 +611,12 @@ internal fun AppIssueReportScreen(
                     access = access,
                 )
                 receiptId = receipt.id
-                ticketUrl = receipt.ticketUrl
-                if (payloadToAttach != null && receipt.ticketId != null) {
-                    runCatching {
-                        client.attachDiagnostics(payloadToAttach, receipt.ticketId, access)
-                    }.onSuccess {
-                        reportVm.clearPendingRetry()
-                        diagnosticsNotice = "已随工单附带脱敏诊断摘要。"
-                    }.onFailure {
-                        reportVm.pendingRetryTicketId = receipt.ticketId
-                        reportVm.pendingRetryAccess = access
-                        reportVm.pendingRetryPayload = payloadToAttach
-                        diagnosticsNotice = "故障已提交，但诊断摘要暂未附带成功，可点击下方重试。"
+                reportVm.ticketUrl = receipt.ticketUrl
+                if (payloadToAttach != null) {
+                    if (receipt.ticketId != null) {
+                        attachDiagnostics(PendingDiagnostics(receipt.ticketId, access, payloadToAttach))
+                    } else {
+                        reportVm.diagnosticsNotice = "故障已提交，未能获取工单编号，未附带诊断摘要。"
                     }
                 }
             } catch (e: CancellationException) {
@@ -683,40 +710,40 @@ internal fun AppIssueReportScreen(
                                 )
                             }
                             Switch(
+                                modifier = Modifier.semantics { contentDescription = "附带脱敏诊断摘要" },
                                 checked = includeDiagnostics && hasReviewedDiagnostics && diagnosticsJson != null,
                                 enabled = editable && hasReviewedDiagnostics && diagnosticsJson != null,
                                 onCheckedChange = { includeDiagnostics = it },
                             )
                         }
-                        if (diagnosticsJson != null) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (diagnosticsJson != null) {
                                 TextButton(onClick = {
                                     previewDiagnostics = !previewDiagnostics
                                     if (previewDiagnostics) hasReviewedDiagnostics = true
                                 }) {
                                     Text(if (previewDiagnostics) "收起摘要预览" else "预览将发送的摘要")
                                 }
-                                if (editable) {
-                                    TextButton(onClick = {
-                                        frozenDiagnosticsJson = diagnosticsBuffer.buildAttachmentJson(
-                                            version = BuildConfig.VERSION_NAME,
-                                            build = BuildConfig.VERSION_CODE.toString(),
-                                        )
-                                        hasReviewedDiagnostics = false
-                                        includeDiagnostics = false
-                                        previewDiagnostics = false
-                                    }) {
-                                        Text("刷新诊断摘要")
-                                    }
+                            }
+                            if (editable) {
+                                TextButton(onClick = {
+                                    resetDiagnostics(snapshot())
+                                    errorMessage = null
+                                }) {
+                                    Text("刷新诊断摘要")
                                 }
                             }
-                            if (previewDiagnostics) {
-                                Text(
-                                    diagnosticsJson,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                        }
+                        if (previewDiagnostics && diagnosticsJson != null) {
+                            Text(
+                                remember(diagnosticsJson) { diagnosticSummary(diagnosticsJson) },
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                diagnosticsJson,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -741,18 +768,19 @@ internal fun AppIssueReportScreen(
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("故障已收到", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                             Text("反馈编号：${receiptId.orEmpty()}", style = MaterialTheme.typography.bodySmall)
-                            diagnosticsNotice?.let {
+                            reportVm.diagnosticsNotice?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall)
                             }
-                            if (reportVm.pendingRetryTicketId != null && reportVm.pendingRetryAccess != null && reportVm.pendingRetryPayload != null) {
+                            reportVm.pendingRetry?.takeUnless { sending }?.let { request ->
                                 OutlinedButton(
                                     enabled = !retryingDiagnostics,
-                                    onClick = ::retryAttachDiagnostics,
+                                    onClick = { retryAttachDiagnostics(request) },
                                 ) {
                                     Text(if (retryingDiagnostics) "正在重试…" else "重试附带诊断摘要")
                                 }
                             }
-                            ticketUrl?.let { url ->
+                            reportVm.ticketUrl?.let { url ->
+                                Text("请自行保存私密工单链接。持有链接的人可以查看工单，请勿公开分享。", style = MaterialTheme.typography.bodySmall)
                                 OutlinedButton(onClick = { context.openExternalLink(url) }) {
                                     Text("查看私密工单与回复")
                                 }

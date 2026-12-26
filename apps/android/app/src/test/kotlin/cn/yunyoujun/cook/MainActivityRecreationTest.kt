@@ -232,7 +232,10 @@ class MainActivityRecreationTest {
         composeRule.onNodeWithText("返回").performClick()
 
         composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("帮助与反馈"))
+        composeRule.onNodeWithText("意见反馈与菜谱投稿").assertExists()
         composeRule.onNodeWithText("帮助与反馈").performScrollTo().performClick()
+        composeRule.onNodeWithText("应用故障").assertDoesNotExist()
+        composeRule.onNodeWithText("反馈使用问题与功能建议").assertExists()
         composeRule.onNodeWithText("意见反馈").performClick()
         composeRule.onNodeWithText("隐私政策").performScrollTo().performClick()
         awaitText("云食册 Android 隐私政策")

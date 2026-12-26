@@ -4,6 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -16,6 +18,7 @@ import cn.yunyoujun.cook.data.remote.SupportHttpResponse
 import cn.yunyoujun.cook.data.remote.SupportHttpTransport
 import cn.yunyoujun.cook.data.remote.SupportIssueClient
 import cn.yunyoujun.cook.ui.screens.AppIssueReportScreen
+import cn.yunyoujun.cook.ui.screens.diagnosticSummary
 import cn.yunyoujun.cook.ui.theme.CookTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -87,7 +90,8 @@ class AppIssueReportScreenTest {
         submit.performScrollTo().assertIsEnabled().performClick()
         compose.onNodeWithText("故障已收到").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("反馈编号：fb-9").assertIsDisplayed()
-        compose.onNodeWithText("查看私密工单与回复").assertIsDisplayed()
+        compose.onNodeWithText("请勿公开分享", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("查看私密工单与回复").performScrollTo().assertIsDisplayed()
         assertEquals(2, keys.size)
         assertEquals(keys[0], keys[1])
     }
@@ -189,5 +193,102 @@ class AppIssueReportScreenTest {
             .performScrollTo()
             .assertIsDisplayed()
         assertEquals(0, ticketPosts)
+
+        buffer.recordEvent(AndroidDiagnosticsBuffer.EVENT_PREVIOUS_CRASH)
+        compose.onNodeWithText("刷新诊断摘要").performScrollTo().performClick()
+        compose.onNodeWithText("诊断摘要已超过", substring = true).assertDoesNotExist()
+        val toggle = compose.onNodeWithContentDescription("附带脱敏诊断摘要")
+        toggle.assertIsNotEnabled().assertIsOff()
+        compose.onNodeWithText("预览将发送的摘要").performScrollTo().performClick()
+        compose.onNodeWithText("上次运行异常退出 1 次").performScrollTo().assertIsDisplayed()
+        toggle.assertIsEnabled().assertIsOff().performScrollTo().performClick()
+        buffer.recordEvent(AndroidDiagnosticsBuffer.EVENT_CATALOG_LOAD_FAILED)
+        compose.onNodeWithText("刷新诊断摘要").performScrollTo().performClick()
+        toggle.assertIsNotEnabled().assertIsOff()
+        compose.onNodeWithText("上次运行异常退出 1 次").assertDoesNotExist()
+        compose.onNodeWithText("预览将发送的摘要").performScrollTo().performClick()
+        compose.onNodeWithText("上次运行异常退出 1 次、菜谱加载失败 1 次").assertExists()
+        assertEquals(0, ticketPosts)
+    }
+
+    @Test
+    fun summaryExplainsTheExactSnapshotAndCountsRepeatedEvents() {
+        val buffer = AndroidDiagnosticsBuffer { 1_000_000L }
+        buffer.recordEvent(AndroidDiagnosticsBuffer.EVENT_CATALOG_LOAD_FAILED, 980_000L)
+        buffer.recordEvent(AndroidDiagnosticsBuffer.EVENT_CATALOG_LOAD_FAILED, 995_000L)
+        buffer.recordEvent(AndroidDiagnosticsBuffer.EVENT_SYNC_FAILED)
+        buffer.recordEvent(AndroidDiagnosticsBuffer.EVENT_SCENE_RENDER_FAILED)
+        buffer.recordEvent(
+            AndroidDiagnosticsBuffer.EVENT_NETWORK_FAILED,
+            requestId = "123e4567-e89b-12d3-a456-426614174000",
+            status = 503,
+        )
+        val json = requireNotNull(buffer.buildAttachmentJson("2.0.1", "3"))
+        buffer.recordEvent(AndroidDiagnosticsBuffer.EVENT_PREVIOUS_CRASH)
+        assertEquals("菜谱加载失败 2 次、同步失败 1 次、3D 场景渲染失败 1 次、网络请求失败 1 次", diagnosticSummary(json))
+    }
+
+    @Test
+    fun expiryDuringTicketCreationKeepsReceiptWithoutUploading() {
+        checkAttachmentFailure(Failure.EXPIRED_DURING_SUBMIT)
+    }
+
+    @Test
+    fun expiredRetryClearsPendingAttachmentWithoutResubmittingTicket() {
+        checkAttachmentFailure(Failure.EXPIRED_ON_RETRY)
+    }
+
+    @Test
+    fun missingTicketIdExplainsWhyNoAttachmentWasSent() {
+        checkAttachmentFailure(Failure.MISSING_TICKET)
+    }
+
+    private enum class Failure { EXPIRED_DURING_SUBMIT, EXPIRED_ON_RETRY, MISSING_TICKET }
+
+    private fun checkAttachmentFailure(failure: Failure) {
+        var now = 1_000_000L
+        val buffer = AndroidDiagnosticsBuffer { now }
+        buffer.recordEvent(AndroidDiagnosticsBuffer.EVENT_SYNC_FAILED)
+        var tickets = 0
+        var uploads = 0
+        val client = SupportIssueClient(enabled = true, transport = SupportHttpTransport { url, _, _ ->
+            when {
+                url.endsWith("/guest") -> SupportHttpResponse(
+                    200,
+                    mapOf("Set-Cookie" to listOf("__Host-ylf-support-guest=g1; Secure")),
+                    """{"kind":"guest","csrfToken":"c1"}""",
+                )
+                url.endsWith("/private-feedback") -> {
+                    tickets++
+                    if (failure == Failure.EXPIRED_DURING_SUBMIT) now += 900_001
+                    val ticket = if (failure == Failure.MISSING_TICKET) "null" else "\"tk1\""
+                    SupportHttpResponse(201, emptyMap(), """{"receipt":{"id":"r1","productId":"cook","ticketId":$ticket}}""")
+                }
+                url.endsWith("/diagnostics") -> {
+                    uploads++
+                    SupportHttpResponse(503, emptyMap(), "{}")
+                }
+                else -> error("Unexpected URL: $url")
+            }
+        })
+        compose.setContent {
+            CookTheme { AppIssueReportScreen(client, buffer, onOpenPrivacy = {}, onBack = {}) }
+        }
+        compose.onNodeWithTag("issue.description").performTextReplacement("同步失败后提交故障")
+        compose.onNodeWithText("预览将发送的摘要").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("附带脱敏诊断摘要").performScrollTo().performClick()
+        compose.onNodeWithTag("issue.submit").performScrollTo().performClick()
+        val retryButton = compose.onNodeWithText("重试附带诊断摘要")
+        if (failure == Failure.EXPIRED_ON_RETRY) {
+            compose.waitForIdle()
+            now += 900_001
+            retryButton.performScrollTo().performClick()
+        }
+        val reason = if (failure == Failure.MISSING_TICKET) "未能获取工单编号" else "诊断摘要已过期"
+        compose.onNodeWithText(reason, substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("反馈编号：r1").assertExists()
+        retryButton.assertDoesNotExist()
+        assertEquals(1, tickets)
+        assertEquals(if (failure == Failure.EXPIRED_ON_RETRY) 1 else 0, uploads)
     }
 }
