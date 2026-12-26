@@ -9,9 +9,9 @@
 - 实现与构建：[工程说明](https://github.com/YunYouJun/cook/blob/main/apps/android/README.md)、[实施方案](./android-implementation-plan)、[三端共享契约](./cross-platform-core-ci)。
 - 发布准备：[Android 内测与上架](./android-distribution)。
 
-## #169 进度更新草稿（2026-12-26）
+## #169 进度同步记录（2026-12-27）
 
-2026-10-26 的「工程尚未创建」已过时。以下勾选项表示代码已实现，渠道发布和真机验收单独跟踪。
+2026-10-26 的「工程尚未创建」已过时，以下状态已同步至 [#169](https://github.com/YunYouJun/cook/issues/169)。勾选项表示代码已实现，渠道发布和真机验收单独跟踪。
 
 ### 2.0.1 已有（`f84474b16`，versionCode 3）
 

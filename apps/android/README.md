@@ -6,7 +6,7 @@
 
 ## 构建与校验
 
-环境要求：JDK 21、Android SDK Platform 37.2、Build Tools 37.0.0、Blender 4.4（不在 `PATH` 或 macOS 标准位置时可用 `COOK_BLENDER` 指定）。Gradle、AGP 与 Kotlin 版本由 Wrapper 和 Version Catalog 固定。
+环境要求：JDK 21、Android SDK Platform 37.2、Build Tools 37.0.0、Blender 4.4（CI 固定版本；本机 Blender 5.3 亦可构建，不在 `PATH` 或 macOS 标准位置时可用 `COOK_BLENDER` 指定）。Gradle、AGP 与 Kotlin 版本由 Wrapper 和 Version Catalog 固定。
 
 在仓库根目录运行：
 
