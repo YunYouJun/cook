@@ -4,7 +4,7 @@ blockExoticSubdeps: true
 minimumReleaseAge: 1440
 minimumReleaseAgeExcludePrune: true
 minimumReleaseAgeExclude:
-  - '@yunlefun/auth@0.2.0'
+  - '@yunlefun/auth@0.7.1'
 
 trustPolicy: no-downgrade
 trustPolicyExclude:

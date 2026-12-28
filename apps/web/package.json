@@ -12,7 +12,7 @@
     "typecheck": "nuxt typecheck"
   },
   "dependencies": {
-    "@yunlefun/auth": "0.2.0",
+    "@yunlefun/auth": "0.7.1",
     "@yunyoujun/cook": "workspace:*",
     "dayjs": "^1.11.23",
     "ionicons": "^8.1.0",

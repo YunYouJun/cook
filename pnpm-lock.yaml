@@ -217,8 +217,8 @@ importers:
         specifier: ^15.0.0
         version: 15.0.0(vue@3.5.45(typescript@6.0.3))
       '@yunlefun/auth':
-        specifier: 0.2.0
-        version: 0.2.0
+        specifier: 0.7.1
+        version: 0.7.1
       ajv:
         specifier: ^8.20.0
         version: 8.20.0
@@ -302,8 +302,8 @@ importers:
   apps/web:
     dependencies:
       '@yunlefun/auth':
-        specifier: 0.2.0
-        version: 0.2.0
+        specifier: 0.7.1
+        version: 0.7.1
       '@yunyoujun/cook':
         specifier: workspace:*
         version: link:../../packages/cook
@@ -3802,8 +3802,8 @@ packages:
     peerDependencies:
       vue: ^3.5.0
 
-  '@yunlefun/auth@0.2.0':
-    resolution: {integrity: sha512-mRB9kgJ6Qgac+j09xWcueNr7tkF85Yr3Ewv74sHY2hIwKaYT970nT8X1sTq9j4/IDzZe47FB4+ih95qVWJNVkg==}
+  '@yunlefun/auth@0.7.1':
+    resolution: {integrity: sha512-MXhFCOl82INhCxTSxuK3ewy2e29A4vzZfpJnyQc0iBCjHNbX7bjH3IPO/y1z3KCt6Zt7gbHyvA5nXq3L4e1Oow==}
 
   '@yunlefun/icons@0.3.1':
     resolution: {integrity: sha512-X+Ut79gegUVAK8T48AYxkK6lkOgHuFPbxUTr+CXDZRTqEFEofZuf4fFlDKR0PX67GoYyV2d5HOZbtLONQjzRAw==}
@@ -3811,6 +3811,9 @@ packages:
   '@yunlefun/support-client@0.4.1':
     resolution: {integrity: sha512-ayPO56FcpaR4nupXWt9kmSyARbCIqvolh6ZApchXp6zXtnraYrEPsgojgGcTNccbzGYHKoibS+/0XWQ/W9Y7oQ==}
     engines: {node: '>=18.15.0'}
+
+  '@yunlefun/types@0.2.2':
+    resolution: {integrity: sha512-nxoGGAj61wDYHy88gs3QBTcqSBDAla+IFuW9WnNzsKq/iwECybNGJVvLQ+/PWvCihq0obM8AspV05c2HnKlOGg==}
 
   '@yunlefun/ui@0.0.7':
     resolution: {integrity: sha512-YWV04EDTA5LS0Tr4ervVBEEgotCZC7n71hiG84zRToc/HL8o35ie2VeR13mP1qjJnqFvgA8QWN8m5/y5Ax1ZEw==}
@@ -11885,8 +11888,9 @@ snapshots:
     dependencies:
       vue: 3.5.45(typescript@6.0.3)
 
-  '@yunlefun/auth@0.2.0':
+  '@yunlefun/auth@0.7.1':
     dependencies:
+      '@yunlefun/types': 0.2.2
       jose: 6.2.16
 
   '@yunlefun/icons@0.3.1':
@@ -11894,6 +11898,8 @@ snapshots:
       '@iconify/types': 2.0.0
 
   '@yunlefun/support-client@0.4.1': {}
+
+  '@yunlefun/types@0.2.2': {}
 
   '@yunlefun/ui@0.0.7(sass@1.108.2)':
     optionalDependencies:
