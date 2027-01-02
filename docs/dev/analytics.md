@@ -64,3 +64,10 @@ NUXT_PUBLIC_CLARITY_DOMAINS=cook.yunyoujun.cn,cook.yunle.fun
 Clarity 官方当前提供免费服务。普通回放保留 30 天，标记或收藏的会话及热力图可保留 9 个月；单项目每日最多保存 10 万条会话回放，超过后可能抽样。它适合行为分析，不替代长期原始事件仓库。
 
 参考：[定价](https://clarity.microsoft.com/pricing)、[客户端 API](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-api)、[保留周期](https://learn.microsoft.com/en-gb/clarity/data-retention)、[Cookie 与同意信号](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-cookies)。
+
+## 与 Stitch Loop 指标联动
+
+接入 Stitch Loop 的作用域边界、反指标与 PR Review Gate 见 [Stitch Loop 接入与指标规范](./stitch-loop.md)：
+
+- 主漏斗 `view_cook → select_ingredients → view_results → view_recipe_detail → click_recipe_video` 作为做菜主路径的北极星评估口径；`results_empty` 与 `parse_query_empty` 作为关键反指标。
+- 所有自动提 PR 的优化必须保留本页定义的隐私与脱敏红线（不调用 `identify`、不移除 `data-clarity-mask="true"`、不在 `/auth*` 或凭证参数 URL 上加载脚本、不删除旧版 `sw.js` 迁移脚本）。

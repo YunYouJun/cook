@@ -144,6 +144,8 @@ export default defineConfig(withYunlefun({
             { text: '云厨房实现', link: '/dev/cloud-kitchen' },
             { text: 'iOS App 打磨目标', link: '/dev/ios-roadmap' },
             { text: 'iOS 步骤讲解与提问', link: '/dev/ios-step-guidance' },
+            { text: '网站统计（Clarity）', link: '/dev/analytics' },
+            { text: 'Stitch Loop 与指标规范', link: '/dev/stitch-loop' },
           ],
         },
       ],

@@ -54,7 +54,7 @@ pnpm --filter @yunyoujun/cook cook mcp    # Start zero-dependency stdio MCP serv
 
 CSV source files (`packages/data/recipe.csv`, `packages/data/incompatible-foods.csv`) → `pnpm convert` (via `packages/cook` CLI) → JSON files (`packages/data/recipe.json`, `packages/data/incompatible-foods.json`) → consumed at runtime. The `pnpm fetch` command pulls fresh data from Feishu (飞书) API. Data rules, validation and the feedback loop are in `docs/dev/data.md`; every recipe has a permanent `id` column (favorites, feedback and search signals key on it): never change or reuse an id; new recipes take max id + 1.
 
-Project decisions are recorded in `docs/decisions/` — read the relevant one before changing direction, and add a new record for significant decisions.
+Project decisions are recorded in `docs/decisions/` — read the relevant one before changing direction, and add a new record for significant decisions. Stitch Loop scope boundaries, Clarity funnel metrics, counter-metrics, and privacy guardrails are maintained in `docs/dev/stitch-loop.md` and `docs/dev/analytics.md`.
 
 ### Monorepo Structure (pnpm workspaces)
 
