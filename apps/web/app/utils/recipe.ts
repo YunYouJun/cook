@@ -25,6 +25,15 @@ export function openRecipe(recipe: Pick<RecipeItem, 'link' | 'bv'>) {
   window.open(link, '_blank')
 }
 
+export function openRecipeUrl(url: string) {
+  if (!url)
+    return false
+  trackCookEvent('click_dish')
+  trackCookEvent('click_recipe_video')
+  window.open(url, '_blank')
+  return true
+}
+
 /**
  * 反馈这道菜的问题：打开预填好菜名和视频的 GitHub Issue 表单
  */

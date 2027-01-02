@@ -88,4 +88,35 @@ describe('cook funnel', () => {
     await nextTick()
     expect(send.mock.calls.flat()).toEqual(['view_cook', 'view_results'])
   })
+
+  it('keeps one active funnel session across classic and workbench layout switches', async () => {
+    const send = vi.fn()
+    setCookEventTracker(send)
+    const layout = reactive<{
+      style: 'classic' | 'workbench'
+      classicResults: CookFunnelState['results']
+      workbenchResults: CookFunnelState['results']
+    }>({
+      style: 'classic',
+      classicResults: 'ready',
+      workbenchResults: 'hidden',
+    })
+    const scope = effectScope()
+    scopes.push(scope)
+    scope.run(() => useCookFunnel(computed(() => ({
+      active: true,
+      hasIngredients: true,
+      results: layout.style === 'classic' ? layout.classicResults : layout.workbenchResults,
+    }))))
+    expect(send.mock.calls.flat()).toEqual(['view_cook', 'select_ingredients', 'view_results'])
+    layout.style = 'workbench'
+    await nextTick()
+    expect(send.mock.calls.flat()).toEqual(['view_cook', 'select_ingredients', 'view_results'])
+    layout.workbenchResults = 'empty'
+    await nextTick()
+    expect(send.mock.calls.flat()).toEqual(['view_cook', 'select_ingredients', 'view_results', 'results_empty'])
+    layout.style = 'classic'
+    await nextTick()
+    expect(send.mock.calls.flat()).toEqual(['view_cook', 'select_ingredients', 'view_results', 'results_empty', 'view_results'])
+  })
 })

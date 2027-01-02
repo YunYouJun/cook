@@ -8,6 +8,8 @@ export interface CookFunnelState {
   results: 'hidden' | 'loading' | 'ready' | 'empty'
 }
 
+export type CookFunnelResultsState = CookFunnelState['results']
+
 /** Observe rendered states, so every ingredient entry path shares the same funnel. */
 export function useCookFunnel(state: ComputedRef<CookFunnelState>) {
   watch(state, (next, previous) => {

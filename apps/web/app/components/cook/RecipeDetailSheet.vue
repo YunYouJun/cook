@@ -8,7 +8,7 @@ import { addRecipeHistory } from '~/composables/store/history'
 import { getEmojisFromStuff } from '~/utils'
 import { trackCookEvent } from '~/utils/analytics'
 import { isCustomRecipe } from '~/utils/customRecipe'
-import { getRecipeLink, getRecipeTextLink } from '~/utils/recipe'
+import { getRecipeLink, getRecipeTextLink, openRecipeUrl } from '~/utils/recipe'
 import { reviewedPreparationLink } from '~/utils/reviewed-recipes'
 import { yunleHaptic } from '~/utils/yunleHost'
 
@@ -84,28 +84,24 @@ function onFavorite() {
 }
 
 function openPrimary() {
-  if (!props.recipe)
+  if (!props.recipe || !link.value)
     return
   addRecipeHistory(props.recipe)
-  trackCookEvent('click_dish')
-  if (link.value)
-    window.open(link.value, '_blank')
+  openRecipeUrl(link.value)
 }
 
 function readText() {
   if (!props.recipe || !textLink.value)
     return
   addRecipeHistory(props.recipe)
-  trackCookEvent('click_dish')
-  window.open(textLink.value, '_blank')
+  openRecipeUrl(textLink.value)
 }
 
 function watchOtherVideo() {
   if (!videoLink.value || !props.recipe)
     return
   addRecipeHistory(props.recipe)
-  trackCookEvent('click_dish')
-  window.open(videoLink.value, '_blank')
+  openRecipeUrl(videoLink.value)
 }
 
 function onPresented() {

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { RecipeMatch } from '@yunyoujun/cook'
+import type { CookFunnelResultsState } from '~/composables/useCookFunnel'
 import type { RecipeItem, StuffItem } from '~/types'
 import { DIFFICULTY_LEVELS, METHOD_GROUPS } from '@yunyoujun/cook/recommend'
 import { useWorkbenchCatalog } from '~/composables/useWorkbenchCatalog'
@@ -7,7 +8,7 @@ import { methodIcons, toolIcons } from '~/data/cookingIcons'
 import { pantryOptions } from '~/data/pantry'
 
 const props = defineProps<{ desktop?: boolean }>()
-defineEmits<{ detail: [recipe: RecipeItem, match?: RecipeMatch] }>()
+const emit = defineEmits<{ detail: [recipe: RecipeItem, match?: RecipeMatch, rank?: number], resultsState: [state: CookFunnelResultsState], workbenchMatchCount: [count: number] }>()
 const pantry = defineModel<string[]>('pantry', { required: true })
 const rStore = useRecipeStore()
 const pointerFine = useMediaQuery('(hover: hover) and (pointer: fine)')
@@ -25,6 +26,18 @@ const browseMode = computed(() => !rStore.selectedStuff.length)
 const count = computed(() => browseMode.value ? rStore.browseRecipes.length : matches.value.length)
 const limit = ref(8)
 const resultsHeading = ref<HTMLElement>()
+const resultsSectionRef = useTemplateRef<HTMLElement>('resultsSectionRef')
+const resultsInViewport = useElementVisibility(resultsSectionRef)
+const hasSelection = computed(() => rStore.selectedStuff.length > 0 || Boolean(rStore.curTool) || rStore.hasReviewedSelection)
+const resultsState = computed<CookFunnelResultsState>(() => {
+  if (!hasSelection.value || !resultsInViewport.value || rStore.loadError)
+    return 'hidden'
+  if (rStore.isSearching)
+    return 'loading'
+  return count.value > 0 ? 'ready' : 'empty'
+})
+watch(resultsState, value => emit('resultsState', value), { immediate: true })
+watch(() => matches.value.length, value => emit('workbenchMatchCount', value), { immediate: true })
 const dragActive = ref(false)
 const dragType = 'application/x-cook-ingredient'
 
@@ -234,7 +247,7 @@ function addUnlisted() {
         </button>
       </section>
 
-      <section class="wb-results wb-panel" aria-labelledby="wb-results-title" :aria-busy="rStore.isSearching">
+      <section ref="resultsSectionRef" class="wb-results wb-panel" aria-labelledby="wb-results-title" :aria-busy="rStore.isSearching">
         <div class="wb-section-heading">
           <h2 id="wb-results-title" ref="resultsHeading" tabindex="-1">
             推荐菜谱
@@ -273,10 +286,10 @@ function addUnlisted() {
         </div>
         <div v-else class="wb-recipe-list">
           <template v-if="browseMode">
-            <WorkbenchRecipeCard v-for="(recipe, index) in rStore.browseRecipes.slice(0, limit)" :key="recipe.id ?? index" :recipe="recipe" @detail="(recipe, match) => $emit('detail', recipe, match)" />
+            <WorkbenchRecipeCard v-for="(recipe, index) in rStore.browseRecipes.slice(0, limit)" :key="recipe.id ?? index" :recipe="recipe" @detail="(recipe, match) => emit('detail', recipe, match)" />
           </template>
           <template v-else>
-            <WorkbenchRecipeCard v-for="match in matches.slice(0, limit)" :key="match.sourceIndex" :recipe="match.recipe" :match="match" @detail="(recipe, match) => $emit('detail', recipe, match)" />
+            <WorkbenchRecipeCard v-for="(match, index) in matches.slice(0, limit)" :key="match.sourceIndex" :recipe="match.recipe" :match="match" @detail="(recipe, match) => emit('detail', recipe, match, index)" />
           </template>
           <button v-if="count > limit" class="wb-button wb-more" type="button" @click="limit += 8">
             再看 {{ Math.min(8, count - limit) }} 道（还有 {{ count - limit }} 道）

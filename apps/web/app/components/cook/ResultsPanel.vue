@@ -3,9 +3,9 @@ import type { IonSearchbarCustomEvent, SearchbarInputEventDetail } from '@ionic/
 import type { Gesture, GestureDetail } from '@ionic/vue'
 import type { RecipeMatch } from '@yunyoujun/cook'
 import type { SearchMode } from '~/composables/store/recipe'
+import type { CookFunnelResultsState } from '~/composables/useCookFunnel'
 import type { RecipeItem } from '~/types'
 import { createGesture } from '@ionic/vue'
-import { useCookFunnel } from '~/composables/useCookFunnel'
 import { getEmojisFromStuff } from '~/utils'
 import { yunleHaptic } from '~/utils/yunleHost'
 
@@ -13,7 +13,7 @@ import { yunleHaptic } from '~/utils/yunleHost'
  * 常驻底部弹层（类似「地图」App）：收起时是一条结果预览，拖到一半能边选食材边看菜，拖到顶是完整列表
  */
 const props = defineProps<{ active: boolean, desktop?: boolean }>()
-const emit = defineEmits<{ scrollTop: [], detail: [recipe: RecipeItem, match?: RecipeMatch] }>()
+const emit = defineEmits<{ scrollTop: [], detail: [recipe: RecipeItem, match?: RecipeMatch], resultsState: [state: CookFunnelResultsState] }>()
 /** 弹层当前遮住的高度，页面用它留出底部空白，保证最下面的分组能滚出来 */
 const inset = defineModel<number>('inset', { default: 0 })
 
@@ -214,16 +214,12 @@ const bodyOpacity = computed(() => props.desktop ? 1 : Math.min(1, Math.max(0, (
 
 const bodyRef = useTemplateRef<HTMLElement>('bodyRef')
 const bodyInViewport = useElementVisibility(bodyRef)
-const documentVisibility = useDocumentVisibility()
 // Do not build Ionic result rows while the user is still choosing ingredients.
 const bodyVisible = computed(() => props.active && hasSelection.value && (props.desktop || detent.value !== 'collapsed' || dragging.value))
-useCookFunnel(computed(() => ({
-  active: props.active && documentVisibility.value === 'visible',
-  hasIngredients: rStore.selectedStuff.length > 0,
-  results: !bodyVisible.value || !bodyInViewport.value || !settled.value || dragging.value || rStore.loadError
-    ? 'hidden'
-    : rStore.isSearching ? 'loading' : count.value > 0 ? 'ready' : 'empty',
-})))
+const resultsState = computed<CookFunnelResultsState>(() => !bodyVisible.value || !bodyInViewport.value || !settled.value || dragging.value || rStore.loadError
+  ? 'hidden'
+  : rStore.isSearching ? 'loading' : count.value > 0 ? 'ready' : 'empty')
+watch(resultsState, value => emit('resultsState', value), { immediate: true })
 
 function tryExample() {
   rStore.addStuff('番茄、鸡蛋')

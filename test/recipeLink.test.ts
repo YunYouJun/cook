@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { setCookEventTracker } from '../apps/web/app/utils/analytics'
-import { getRecipeFeedbackLink, getRecipeLink, getRecipeTextLink, openRecipe } from '../apps/web/app/utils/recipe'
+import { getRecipeFeedbackLink, getRecipeLink, getRecipeTextLink, openRecipe, openRecipeUrl } from '../apps/web/app/utils/recipe'
 
 describe('getRecipeLink', () => {
   it('records the video click before leaving, and analytics failures never block navigation', () => {
@@ -40,6 +40,30 @@ describe('getRecipeLink', () => {
 
   it('falls back to the bilibili video', () => {
     expect(getRecipeLink({ link: '', bv: 'BV1xx' })).toBe('https://www.bilibili.com/video/BV1xx')
+  })
+})
+
+describe('openRecipeUrl', () => {
+  it('emits both click_dish and click_recipe_video for a valid URL', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const send = vi.fn()
+    setCookEventTracker(send)
+    expect(openRecipeUrl('https://www.bilibili.com/video/BV1xx')).toBe(true)
+    expect(send.mock.calls.flat()).toEqual(['click_dish', 'click_recipe_video'])
+    expect(open).toHaveBeenCalledExactlyOnceWith('https://www.bilibili.com/video/BV1xx', '_blank')
+    setCookEventTracker(() => {})
+    open.mockRestore()
+  })
+
+  it('guards empty URLs and emits nothing', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    const send = vi.fn()
+    setCookEventTracker(send)
+    expect(openRecipeUrl('')).toBe(false)
+    expect(send).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
+    setCookEventTracker(() => {})
+    open.mockRestore()
   })
 })
 
